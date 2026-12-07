@@ -1,147 +1,70 @@
-Introduction to Magic Lantern
-=============================
+# 参与 Magic Lantern 开发
 
-Hello, potential camera hacker!  Have a Canon EOS camera and want to make it do extra things?  Wondering why Magic Lantern isn't on your camera yet?  Do you enjoy low-level messing around and exploring undocumented systems?  Or, you think you would and want to learn?  Give it a try, it's fun, if a little tricky sometimes.
+Magic Lantern 可以扩展佳能 EOS 相机的功能。欢迎对探索相机内部机制、分析未公开的系统行为或改善现有功能感兴趣的开发者参与。Magic Lantern 可以在 Linux 和 Windows 上构建，上游也有 macOS 构建经验。
 
-Anyone who can help us keep things working and improving is greatly appreciated!
+可以从这些工作入手。
 
-Building ML should work on Linux, Windows (WSL), or Mac (probably BSDs generally).
+- 维护现有机型支持，主要使用 C。
+- 为新机型编写移植代码，可能会用到 C、Ghidra 或 IDA Pro 等逆向工程工具，以及 ARM 汇编。
+- 维护构建、仿真和项目基础设施，涉及 GNU Make、Python、QEMU 及自动化。
+- 根据下文的资料完善文档，即使没有编程经验也能参与。
 
-There are many possible ways to help out with the code, with different skills required.  We're pretty friendly to anyone that shows an interest and can help you learn any of these things, but it's not going to be quick:
+开发中较费时间的部分是观察和理解相机的行为，再想办法让相机执行所需的操作。如果你刚接触编程或 Git，也可以先从能够独立验证的小改动开始。维护者可以在审阅时协助你熟悉项目的约定。
 
-  - Maintaining existing camera support (mostly C)
-  - Adding support for new cameras (C, reverse engineering tools e.g. Ghidra / IDA Pro, sometimes ARM assembly)
-  - Keeping things working / Magic Lantern infrastructure (make, python, qemu, automation skills)
+## 本分支与上游项目
 
-The hard part is understanding how the camera works, and how to get it to do something else.  It's time consuming, often frustrating, but eventually satisfying: you can do things nobody has done before.
+本仓库是面向 Canon EOS 7D 固件 2.0.6 的简体中文分支。下文提到的 `dev` 分支、多机型支持与合并流程是上游项目的约定。上游最初着力支持 DIGIC 6 及更新平台（如 5D Mark IV、750D 和 200D），也持续维护已有机型的支持并整合早期机型的移植代码。[Magic Lantern 上游仓库](https://github.com/reticulatedpines/magiclantern_simplified)
 
-If you're not a coder and don't want to become one, you can still help: consider finding the old and new wiki links in the resource section, and improving documentation.
+较早的代码可以在历史仓库中查阅。[Heptapod 仓库](https://foss.heptapod.net/magic-lantern/magic-lantern) · [Bitbucket 历史仓库](https://bitbucket.org/hudson/magic-lantern)
 
-### New to programming?  New to git?  Etc
-There's a lot more below, about how to keep things consistent and readable for ML code, but there's an overriding rule: we will help you learn.
+## 资料与交流
 
-So, don't worry too much - we will teach you, so you can skip reading it if you don't mind us telling you to change things later on.
+Magic Lantern 始于 2009 年。项目资料分布在源码、论坛和新闻组中，早期部分 IRC 讨论没有留下记录。开发环境的问题可以到 Discord 或论坛询问。
 
-### Important note
-This repo has become the official repo.  If you are reading this from a different URL, you are likely looking at a fork - not the official repo:  
-[https://github.com/reticulatedpines/magiclantern_simplified](https://github.com/reticulatedpines/magiclantern_simplified)
+- 阅读项目早期的开发经过。[项目起源](https://trmm.net/Magic_Lantern_firmware/)
+- 记录问题、文档或需要长期查阅的讨论。[官方论坛](https://www.magiclantern.fm/forum/)
+- 进行简短问答或实时开发讨论。[Magic Lantern Discord](https://discord.gg/srY7GhQjYN)
+- 查阅早期开发讨论。[ML 开发新闻组](https://groups.google.com/g/ml-devel)
+- 查找已有资料。旧 Wiki 部分内容较早，新 Wiki 仍在补充。[旧 Wiki](https://magiclantern.fandom.com/wiki/Magic_Lantern_Firmware_Wiki) · [新 Wiki](https://wiki.magiclantern.fm/)
 
-You can find references to other official repos; these are older, and include:  
-[https://foss.heptapod.net/magic-lantern/magic-lantern](https://foss.heptapod.net/magic-lantern/magic-lantern)
-[https://bitbucket.org/hudson/magic-lantern](https://bitbucket.org/hudson/magic-lantern)
+## 构建
 
-This repo's original focus was getting ML working on newer cameras: Digic 6 and later, this begins with 5D mark IV, 750D, 200D era.  We also try to not break existing support.  Bug fixes or enhancements to old or new cams are welcome if there is reasonable confidence we don't break well supported cams.
+这个分支在仓库根目录运行 `make -C platform/7D.206 -j8` 可以构建相机固件包。请先按 README 准备工具链，构建后运行 ZIP 校验脚本。安装需要已具备引导条件的 CF 卡。[各系统的依赖和构建命令](README.md#构建) · [CF 卡说明](platform/7D.206/README.md#installing-on-a-cf-card)
 
-This repo now tries to support all prior supported cams in the prior official repo, and is working towards integrating code that supports other older gen cameras.
+修改模块源码后，平台的打包步骤可能继续使用旧模块。先运行 `make -C modules clean`，再重新构建平台包。
 
-# Important resources & contact info
-Magic Lantern started in 2009, there's a lot of background that can be useful to understand.  This is messier than we'd like.  Some things are documented in the code, some on the forum, some in news groups, and some lost forever on IRC because there were no logs.
+## 版本控制和贡献流程
 
-If you have problems getting a development environment working, asking in Discord will get you the quickest response.  The forums will also work.
+项目使用 Git，并托管在 GitHub 上。采用 GitHub 专用功能时，应尽量保留相同的本地操作方式。例如，使用 GitHub Actions 执行的测试也应能在本地运行。
 
-The origin story!  
-[https://trmm.net/Magic_Lantern_firmware/](https://trmm.net/Magic_Lantern_firmware/)
+### 许可
 
-Official forum, good for documenting things, or long running discussions that need to be referred to later.  
-[https://www.magiclantern.fm/forum/](https://www.magiclantern.fm/forum/)
+向 Magic Lantern 提交的代码及代码修改须采用与 GNU GPL 第 2 版兼容的许可。如果无法判断兼容性，请向项目维护者确认。[许可英文原文](COPYING) · [非官方简体中文译文](COPYING.zh-CN.md)
 
-ML Discord, very useful for quick questions, or in-depth discussions.  Most dev chat happens here.  
-[https://discord.gg/srY7GhQjYN](https://discord.gg/srY7GhQjYN)
+### 上游工作流程
 
-Newsgroups, mostly defunct now, but can be valuable for reference at times.  
-[https://groups.google.com/g/ml-devel](https://groups.google.com/g/ml-devel)
+向上游贡献时，在自己的复刻仓库中从上游 `dev` 分支创建工作分支，完成修改后向上游开拉取请求。上游通过 `merge --ff-only` 更新 `dev`。如果 `dev` 在合并前已有更新，请把工作分支变基到最新的 `dev` 上。这样做能保持 `dev` 的提交历史线性。
 
-The old wiki, has more content, but is sometimes outdated:  
-[https://magiclantern.fandom.com/wiki/Magic_Lantern_Firmware_Wiki](https://magiclantern.fandom.com/wiki/Magic_Lantern_Firmware_Wiki)
+对本分支的修改以 `7d-206-zh` 为基线。
 
-The new wiki, it's nicer...  but it's far from complete:  
-[https://wiki.magiclantern.fm/](https://wiki.magiclantern.fm/)
+### 提交
 
-# Building Magic Lantern
-The build system is make, and has been greatly simplified over the prior official repo system.  Assuming you want to work on an individual cam, the 99D, and your machine has 16 cores / threads, this is all that is needed:
+提交消息要交代改动的原因。较复杂的改动可在一行标题之后补充正文，说明范围及验证方法。标题可以用受影响的机型或子系统作前缀，例如 `5D4: fix misclassification of this cam as Dual Digic`、`compositor: SX740 support` 或 `gcc warnings: fix 5D2 bad intptr_t usage`。[上游提交消息示例](https://github.com/reticulatedpines/magiclantern_simplified/commit/1d4363410031a7efb29e0aff24bc2cafd2a2dc1c)
 
-  - clone this repo
-  - be in platform/99D
-  - run: `make -j16`
-  - (possibly, fix your build environment because we don't check for pre-requisites, then repeat the previous step...)
-  - unzip the result onto a prepared card
+每个提交应是一个可独立理解的改动，可以跨多个文件。大型功能尽量拆成几个能够单独说明和验证的提交。如果开发过程中引入了错误，随后又撤销了那项改动，可在提交拉取请求前整理这两次提交。
 
-There is currently a bug in the build system so that changes to module code are not visible for a platform build.
+### 源码注释
 
-This means you need to manually clean modules if you know a change has been made, or stale modules will be included in platform zip files.
+许多代码依赖佳能相机未公开的行为。请在相应位置说明已经观察到的行为、代码为何这样写、以及如何复现或测试。必要时写一段完整的注释，例如说明为什么需要等待反光镜稳定，以及省略等待时串口会打印哪条错误信息。
 
-  - be in modules
-  - run: `make clean`
-  - run whatever cam build you're interested in
+### 改动范围与验证
 
-The build system is currently tested on Linux, but is expected to work on Windows (via WSL) and Mac. Try not to obviously break this.  If we have a volunteer to test on other systems we could make this guarantee stronger.
+面向单个机型的改动应保持其他机型的既有行为。可以把只适用于部分机型的功能限制在相应机型，能安全支持更多机型时再扩大范围。验证力度应与改动的影响相称，风险较高的功能可以先用配置开关关闭，完成验证后再启用。
 
-# Source control / repo conventions
-We use git, currently hosted on Github, but we don't tie things strongly to Github.  Github specific features can be used if sensible, if the purpose also works locally (e.g., a test system could use Actions, but the same tests should be able to run locally too).
+- 界面改动可以先在 QEMU 中测试，有条件时也可用实机验证。
+- 涉及硬件交互的改动需要实机测试。QEMU 无法覆盖所有硬件行为。
+- 引导程序的改动应先在 QEMU 中充分测试。上游的通用改动还应覆盖多个 DIGIC 世代的实机。早期启动故障可能没有错误提示。
 
-### Licensing
-Magic Lantern is GPLv2 licensed.  Any contributed code or code changes must be licensed in a compatible way.  If in doubt, ask the maintainers of ML.
+提交前确认目标可构建且没有新增编译警告。本分支还应运行 7D ZIP 校验。上游合并前，已向用户开放的完整功能还需充分的实机测试，并运行已有的 QEMU 测试。[开发指南中的构建目标](developer_guide/04_00_building_ML.md)
 
-### Workflow
-Getting a change to this repo looks like this:
-
-  - fork the repo
-  - branch from "dev", make your changes
-  - make a PR against original repo
-
-When you're ready for PR / merge to dev, you should first check dev hasn't had any changes since you branched: dev is updated via merge --ff-only.  If dev is updated before your PR is merged you are responsible for rebasing from dev before the PR can be accepted.
-
-This gives us a very clean history on dev.  Conflicts are rare because pace of commits is low.
-
-### Commits
-Commit messages should explain why the change was made, not simply what change happened.  If it's a non trivial change, use a short (one line) and a long message (as much as you want) to give a good explanation.
-
-E.g.:  
-[https://github.com/reticulatedpines/magiclantern_simplified/commit/1d4363410031a7efb29e0aff24bc2cafd2a2dc1c](https://github.com/reticulatedpines/magiclantern_simplified/commit/1d4363410031a7efb29e0aff24bc2cafd2a2dc1c)
-
-Most commits relate to a subarea.  Use a prefix on the message to indicate this.  E.g.:  
-"5D4: fix misclassification of this cam as Dual Digic"  
-"compositor: SX740 support"  
-"gcc warnings: fix 5D2 bad intptr_t usage"
-
-Give maintainers enough information so that they can understand the purpose and scope of the change and test correctness.
-
-Commits should hold a self-contained unit of work.  This can cover a change in multiple files, but should not include multiple unrelated changes in one commit.  If working on a large feature, avoid single large commits where possible; build up the feature you're working on in pieces.
-
-If you find a bug or mistake in your work, don't have one commit with the mistake and one undoing it: remove both commits before attempting PR.
-
-### Code comments
-Our code is not, and cannot, be self-documenting.  In many places the code depends on behaviour of the camera, which is not documented at all.  Do not be afraid of long comments when you are explaining things outside of the code.
-
-Give enough information so that your code can be understood and tested by someone else.
-
-E.g.:  
-"Here we sleep for 50ms to give the mirror time to settle, without this the 99D errors with MechERR NG on UART".
-
-### Making good changes
-Changes intended for one cam must not break things for other cams.
-
-It is okay if a change is visible for only those cameras it works on, and hidden for others.  It's better if it works on all cams.
-
-Changes should be "safe enough".  Give people fair warning, and disable dangerous things by default. ML is inherently experimental, some risk is allowed.  Test to a sensible degree, relative to the changes being made.
-
-Some examples:
-
-  - Changes to ML GUI can be tested in Qemu and don't require tests on physical cams (still nice if you have the time!).
-  - Changes involving interactions with camera hardware will sometimes emulate okay in Qemu but must also be tested on physical cameras, the emulation may not be representative.
-  - Changes to ML bootloader must be tested extensively in Qemu first and on physical cams covering multiple Digic generations.  Problems here can be serious and leave the user with no useful feedback.
-
-When working in risky areas, consider leaving your code disabled by default, with a flag or similar.  This means you can easily enable locally, but anyone accessing your public work will be safe by default.  Enable in the repo only after reasonable testing has occured.
-
-The goal here is that someone finding this repo won't break their cam even if they don't talk to us first to get instructions.
-
-Tests to run before commits:
-
-  - "make" in platform dir must succeed: all enabled cams should build
-  - no new compiler warnings
-
-Tests to run before merges to dev:
-
-  - as above, plus:
-  - completed, user-accessible features should be tested extensively on a physical cam
-  - (qemu tests when they exist)
+使用大语言模型辅助准备上游贡献时，请参阅[大语言模型使用政策](LLM_POLICY.md)。

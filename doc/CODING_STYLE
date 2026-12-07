@@ -1,56 +1,43 @@
-ML Coding Style
-===============
+Magic Lantern 代码风格
+=====================
 
-Please use the script check-before-hg-commit.sh in the scripts
-directory to check your changes before commiting.
+1. 空白字符
 
-1. Whitespace
+   缩进用四个空格。Makefile 配方开头使用语法要求的制表符。
+   不在行尾留空格或制表符。
 
-ML indents are four spaces. Tabs are never used, except in Makefiles
-where they have been irreversibly coded into the syntax.
+2. 行宽
 
-Do not leave whitespace dangling off the ends of lines.
+   每行最多 80 个字符。
 
+3. 换行符
 
-2. Line width
+   使用 Unix 风格的 LF 换行符。可在编辑器中设置，也可用 dos2unix 等工具转换。
 
-Lines are 80 characters; not longer.
+4. 命名
 
+   变量名使用小写字母，单词之间用下划线分隔，如 lower_case_with_underscores。
 
-3. Line ending Style
+5. 代码块
 
-Use Unix line ending style (LF).
+   a1ex 采用 Allman 括号风格，左花括号单独占一行，与对应语句对齐。下例采用这种风格。
 
-Setup your text editor to use Unix line endings or use
-dos2unix-like software.
+       if (i < 4)
+       {
+           /* 再等几帧。 */
+           auto_ettr_wait_lv_frames(15);
+       }
+       else
+       {
+           /* 播放提示音，显示消息后结束。 */
+           beep();
+           NotifyBox(2000, "Whoops");
+           goto end;
+       }
 
+   可以用 Artistic Style 按此风格格式化代码。
 
-4. Naming
+       astyle --style=allman <file_name.c>
 
-Variables are lower_case_with_underscores.
-
-
-5. Block structure
-
-a1ex following the Allman indent style
-(see http://en.wikipedia.org/wiki/Indent_style#Allman_style).
-
-Here is an example:
-
-    if (i < 4)
-    {
-        /* here we go again... */
-        auto_ettr_wait_lv_frames(15);
-    }
-    else
-    {
-        /* or... not? */
-        beep();
-        NotifyBox(2000, "Whoops");
-        goto end;
-    }
-
-You can use the Artistic Style software (http://astyle.sourceforge.net)
-to beautify your code according to the Allman style:
-
- astyle --style=allman <file_name.c>
+上游的旧版本曾使用 scripts/check-before-hg-commit.sh 检查提交。
+本分支的构建与提交检查见根目录 CONTRIBUTING.md。

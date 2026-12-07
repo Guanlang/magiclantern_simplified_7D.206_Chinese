@@ -1,22 +1,20 @@
-
 .. _magic.cfg:
 
-Hidden settings
----------------
+隐藏设置
+--------
 
-The configuration file (``MAGIC.CFG``) lets you tweak various hidden settings
-using a simple text editor (Notepad, gedit, vi...), and is also used
-to save Magic Lantern configuration from the GUI menu.
+Magic Lantern 会把菜单设置写入配置文件。旧版 Magic Lantern 文档把配置文件称为
+``MAGIC.CFG``。本分支应以 CF 卡 ``ML/SETTINGS/`` 下由相机保存的配置文件为准。
+配置文件是纯文本，可以用记事本等编辑器打开。
 
-These settings can not be changed from the ML menu::
+以下是不能直接通过 ML 菜单设置的两项示例。修改前可按 ``src/zebra.c`` 中的
+配置项名称核对当前实现。设备是否启用相应功能取决于平台配置。::
 
-    # Delay between clearing the overlay in Clear Preview mode
+    # 清屏预览模式清除叠加层的延迟，单位为毫秒
     clear.preview.delay = 500
 
-    # Background color for waveform
-    waveform_bg = 20   # Semitransparent gray
-    waveform_bg = 3    # Semitransparent black
-    waveform_bg = 0    # Transparent
+    # 波形图背景色。20 为半透明灰，3 为半透明黑，0 为透明。
+    waveform.bg = 20
 
-    # shutter display in degrees on the bottom bar
-    shutter.display.degrees = 1
+旧版文档还列出了 ``shutter.display.degrees``，用于在底栏以角度表示快门。
+在设置前需要核对所使用的版本是否提供这一项。

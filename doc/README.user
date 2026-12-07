@@ -1,36 +1,16 @@
-          ***************************************************
-          *                                                 *
-          * THIS IS DANGEROUS AND MIGHT DAMAGE YOUR CAMERA. *
-          *  NO WARRANTIES.  NO GUARANTEES.  DO NOT TAUNT.  *
-          *                                                 *
-          ***************************************************
+Magic Lantern 简体中文版
+适用于 Canon EOS 7D 固件 2.0.6。
 
-If you are not comfortable with this, stop reading and delete the
-software before you are tempted to try running it on your camera.
+使用本软件可能损坏相机。软件按现状提供，不作任何担保。
+安装前请仔细阅读本分支的平台说明，确认机型、固件版本和 CF 卡引导要求。
 
-Please read the user guide carefully before installing this software.
+重要事项
 
-To repeat this important point:
+* 如果相机已设置 DISKBOOT 引导标志，插入的是设为可引导的 CF 卡，
+  而且卡的根目录中没有 AUTOEXEC.BIN，相机可能卡在启动阶段。
+  此时需要取下电池才能重新启动。
 
-          ***************************************************
-          *                                                 *
-          * THIS IS DANGEROUS AND MIGHT DAMAGE YOUR CAMERA. *
-          *   IF IT BREAKS, YOU GET TO KEEP BOTH PIECES.    *
-          *                                                 *
-          ***************************************************
+* 如果相机无响应，应尽快取下电池。ARM 处理器可能陷入循环而迅速升温，
+  耗尽电池电量，也可能让液晶屏暂时变色。
 
-IMPORTANT NOTES
-
-* If you have a bootable CF/SD card and have the DISKBOOT flag
-  set in the camera (which the installer does), and you do not
-  have an AUTOEXEC.BIN file on the card the camera WILL NOT BOOT.
-  It will hang and not wake up until the battery is removed.
-
-* If you encounter a "locked up" camera, quickly remove the battery.
-  Otherwise the ARM might be in a tight-loop and get very hot, very quickly.
-  Your battery will run down and your LCD might show some discoloration.
-
-* When in doubt, remove the battery and reboot.
-
-* And, remember that this software can damage or destroy your camera.
-
+* 无法确定相机是否正常工作时，请取下电池后重新启动。

@@ -1,81 +1,65 @@
+# Magic Lantern 架构
 
-# Magic Lantern Architecture
+## 运行 Magic Lantern 代码
 
-## Running Magic Lantern code
+DryOS 内置从 `autoexec.bin` 加载并运行代码的功能，默认关闭。它可能是佳能用于工程调试或测试的功能。
 
-How do we convince cameras to run our code?
+### 设置相机引导标志
 
-DryOS has functionality, disabled by default, to load and run code from a file named autoexec.bin.
-This is presumed to be an engineering or testing function.
+DryOS 只有在闪存中的引导标志已设置时，才会尝试运行 `autoexec.bin`。传统的 Magic Lantern 安装方法是通过佳能固件更新功能加载专用 FIR 文件，由该文件设置引导标志。EOS 7D 2.0.6 的准备方式和验证范围见[本平台说明](../platform/7D.206/README.md#installing-on-a-cf-card)。
 
-### Enabling the camera boot flag
+设置引导标志是 Magic Lantern 安装过程直接写入相机的持久改动。其他持久变化可能由 DryOS 间接造成，例如保存 Magic Lantern 修改过的佳能属性。错误的属性值可能导致相机失去响应，直到把属性重置。因此处理属性时需要检查对应机型使用的数据长度和值域。
 
-Before DryOS will attempt to run autoexec.bin, a flag must be set in the flash mem / ROM.  There are multiple routes to achieve this, the most common is using a FIR file created by us for this purpose.  When the user triggers the standard Canon firmware update routine, instead of running update code, our FIR file toggles the boot flag.
+### 准备可引导的 CF 卡
 
-This is the only direct persistent change we make.  Other persistent changes are made indirectly, since DryOS saves various settings ("properties"), and we may alter their content.  Saving incorrect properties can make a cam unresponsive until they are reset, which may not be practical for the average user - try to never have this occur!
+可引导的卡具有 DryOS 会检查的引导标记，例如 `EOS_DEVELOP` 和 `BOOTDISK`。[卡引导标记工具源码](../tools/card-flags/edit_card_flags.py)
 
-### Making a card bootable
+### 加载 autoexec.bin
 
-Boot disks have a few magic bytes set, see contrib/make-bootable for details.
+启用相机引导标志后，DryOS 会检查卡与 `autoexec.bin`。
 
-### autoexec.bin contains Magic Lantern
+- 如果卡未设为可引导，相机照常启动。
+- 如果卡可引导，卡的根目录里却缺少 `autoexec.bin`，相机会停在启动阶段。需要关闭相机并取下电池。只从可引导的卡中删除 Magic Lantern 文件就会造成这种情况。格式化会清除卡的引导标记。
+- 如果卡可引导且根目录下有 `autoexec.bin`，DryOS 会将文件内容复制到 RAM 中的 `0x800000`，并从该地址开始执行。
 
-With the camera boot flag set, DryOS will look for a boot disk. Behaviour is as follows:
+`autoexec.bin` 是 Magic Lantern 构建生成的主程序。这时 DryOS 尚未完成启动和硬件初始化。Magic Lantern 先执行少量准备工作，再将控制权交还给佳能的初始化代码，以便 DryOS 继续启动，并在后续阶段启动 Magic Lantern。
 
-- If a boot disk is not found, a normal boot occurs.  Therefore, if you use a card without Magic Lantern installed, the camera will behave as normal.
+### 启动过程细节
 
-- If a boot disk is found, but there is no autoexec.bin, the camera will hang.  This is deliberate error handling.  The cam must be powered down and battery removed.  This means if you simply delete ML content from a card, a boot flag enabled camera can appear broken, when it isn't.  Formatting the card removes the boot disk magic.
+移植到新相机时，早期启动故障往往很难调试。了解这段代码如何执行，有助于定位故障发生在加载、重定位还是初始化阶段。已经支持的机型上，通常的功能开发多发生在操作系统启动后的应用层。
 
-- If a boot disk is found, and autoexec.bin exists on the root of the filesystem, the contents are copied to address 0x80\_0000 and control is transferred to that address.
+DryOS 从 `0x800000` 执行 `autoexec.bin` 的第 0 个字节。入口在 `reboot.c` 中，符号为 `_start`。早期汇编例程完成检查后，把控制权交给同一个文件中的 `cstart()`。
 
-The final executable output of the build system for ML is autoexec.bin.  However, our code runs before the OS has started, which includes hardware initialisation.  We want DryOS to do the hard work of bringing the camera fully up.  We inject enough code so that later on we maintain visibility and control.
+`cstart()` 检查当前机型是否符合预期。通过检查后，把 `autoexec.bin` 中的主要程序复制到另一个安全地址。DryOS 后续会复用 `0x800000` 一带的 RAM，目标地址要避开系统会使用的内存。常见做法是在启动过程中缩小操作系统的堆，使 Magic Lantern 可以使用预留的空间。
 
-### Boot process under ML in detail
-
-It's important to understand how the boot process works if you're interested in porting ML to a new cam, since debugging these early stages is hard without a good mental model.  If you're working on a well supported cam, this is less relevant, since dev work is much closer to "normal": you're writing code that will run at the application layer, on top of a running OS.
-
-DryOS always starts execution at offset 0 of autoexec.bin, and this always occurs at 0x80\_0000 in ram.  This code is in reboot.c, located via symbol name "\_start".  The early asm code does some safety checks, and if they pass transfers control to cstart(), in the same file.
-
-cstart() checks that we're running on the expected cam, erroring if not.  Assuming success, we copy a large portion of autoexec.bin to another location, because the 0x80\_0000 area is used for multiple purposes - later on, DryOS will re-use this region and delete our initial code.  The destination for the copy is cam specific, it must be somewhere safe that the OS won't touch.  Finding such a location is made easier by the fact that we can modify OS initialisation, often we can steal memory from the OS heap, meaning ML will be located before or after heap space.
-
-That copy happens here:
-
-```
-     blob_memcpy(
-         (void*) RESTARTSTART,
-         &blob_start,
-         &blob_end
-     );
+```c
+blob_memcpy(
+    (void*) RESTARTSTART,
+    &blob_start,
+    &blob_end
+);
 ```
 
-blob\_start and blob\_end are addresses that cover a region in autoexec.bin.  The build system places "magiclantern.bin" in this region, which is a stripped version of "magiclantern" - which is a normal ELF binary.  This allows us to have a compact representation in the limited camera memory, while having a relatively normal build process, with usable debug symbols.
+`blob_start` 和 `blob_end` 界定 `autoexec.bin` 中的一段区域。构建系统把 `magiclantern.bin` 放进去。这个文件从普通 ELF 可执行文件 `magiclantern` 生成，去掉了在机身上运行时不需要的数据。这样机身只需容纳精简后的二进制，同时开发者仍可在本地用 ELF 文件的符号调试。
 
-We then do a small amount of hardware specific initialisation, found via reverse engineering normal DryOS startup.  Finally, autoexec.bin transfers control to RESTARTSTART; the address in mem of our copied magiclantern.bin.  RESTARTSTART is defined in platform/XXXD.YYY/Makefile.  It's used in src/magiclantern.lds.S when linking magiclantern.
+然后，`autoexec.bin` 完成少量与机型有关的初始化，再跳转到新程序的入口地址 `RESTARTSTART`。该地址在平台 Makefile 中定义，由 `src/magiclantern.lds.S` 用来链接 `magiclantern`。7D.206 的地址为 `0xC60000`。
 
-Which code is at the start of magiclantern.bin and therefore called as RESTARTSTART is defined by entry.S - a function called copy\_and\_restart().  We're now running from the new location and the copy of autoexec.bin at 0x80\_0000 is no longer needed.
+`entry.S` 指定打包后的程序入口，并跳转至平台实现的 `copy_and_restart()`。不同机型按内存布局和硬件能力选用不同的实现。EOS 7D 2.0.6 的配置如下。
 
-There are multiple source files containing a copy\_and\_restart() function, but only one is used per cam.  Selection occurs as part of the per platform config, e.g.:
-
-```
-    platform/60D.111/Makefile:ML_BOOT_OBJ   = boot-d45-ch.o
+```makefile
+ML_BOOT_OBJ = boot-d45-ch.o
 ```
 
-Therefore for 60D, boot-d45-ch.c will be used.  The code is split like this as there are multiple different ways to reserve space for ML, depending on memory layout and physical capabilities of a cam.
+对应实现位于 `src/boot-d45-ch.c`。`copy_and_restart()` 将佳能的早期初始化代码复制到可写的 RAM，修正重定位会影响的指令（例如 PC 相对寻址），并调整部分函数指针及数据。修改后的初始化代码会保留 Magic Lantern 占用的内存，再继续启动 DryOS。
 
-copy\_and\_restart() has the job of making a copy of Canon's early init code in ram, then modifying it for our purposes.  This is where we inject ML functionality.  We must also fixup code broken by the relocation (e.g. PC relative addressing).  We then transfer to this code, allowing DryOS to initialise but with our modifications.
+旧代码中的 `ROMBASEADDR` 指佳能主固件的入口，也就是引导程序之后、负责启动操作系统的代码。此名称已改为 `MAIN_FIRMWARE_ADDR`，历史代码可能仍保留旧名。主固件地址与 ROM 基址应分别核对。
 
-The precise modifications vary a little per cam, but the common idea is that DryOS initialisation uses pointers to various functions and data structures; we have substituted our own.  Part of this ensures that the memory region we copied magiclantern.bin to is outside of the memory DryOS will use - we tell the OS it has a smaller region to work with, and ML fits inside the "missing" memory.
+启动过程可按以下调用顺序排查。
 
-If you look at this code you may see the name ROMBASEADDR.  It's worth noting this is a misleading name.  It's nothing to do with the base address of the rom, it is in fact the start address of the main firmware; the code after the bootloader, responsible for bringing up the OS.  While this has been renamed to MAIN_FIRMWARE_ADDR, some references may remain.
-
-We've got out of the bootloader!  Things are simpler from now on.
-
-To summarise:
-
-- autoexec.bin loads at 0x80\_0000, running code from reboot.c
-- magiclantern.bin, contained in autoexec.bin, copied to a safe location in ram
-- RESTARTSTART() called, which is an alias for copy\_and\_restart(), from boot-XX.c
-- Canon init code relocated to a safe writable location, modified to inject ML
-- Modified Canon init code called: DryOS initialises with ML injected
+1. DryOS 将 `autoexec.bin` 加载到 `0x800000`，执行 `reboot.c` 中的代码。
+2. `cstart()` 将其中的 `magiclantern.bin` 复制到预留的 RAM。
+3. 代码跳到 `RESTARTSTART`，执行相机所用的 `copy_and_restart()`。
+4. 佳能初始化代码在 RAM 中完成重定位和相应调整，随后开始执行。
+5. DryOS 完成初始化，Magic Lantern 进入正常运行阶段。
 
 <div style="page-break-after: always; visibility: hidden"></div>

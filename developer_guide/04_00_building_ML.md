@@ -1,79 +1,57 @@
-# Building Magic Lantern
+# 构建 Magic Lantern
 
-## Overview
+## 构建系统
 
-The Magic Lantern build system is a fairly standard GNU Make system, with some calls out to Python 3 scripts.  It should be safe to use parallel make jobs, e.g. `make -j6`.
+Magic Lantern 使用 GNU Make，部分步骤由 Python 3 脚本执行。可以用 `make -j6` 并行构建。本分支的构建入口、依赖安装和 ZIP 校验命令见[根目录 README](../README.md#构建)。Linux 和 Windows 均可构建，上游也有 macOS 构建经验。
 
-People have succeeded in building ML on Windows (via WSL), OSX, and Linux.
+相机的标准构建产物是 ZIP，其中有位图、字体和 Lua 脚本等资源，还包含可在运行时选择加载的二进制模块。主程序名为 `autoexec.bin`。满足相机的引导条件时，DryOS 会查找这个名称并加载程序，原理参见[架构](03_00_architecture.md)。7D 的 CF 卡要求见[平台说明](../platform/7D.206/README.md#installing-on-a-cf-card)。
 
-The standard output is a zip file, that can be extracted to a memory card ready to run on a camera.  This contains a variety of assets, such as bitmap images, fonts, Lua scripts.  It also includes binary modules, optional components that can be selected to load by the user at runtime.  Finally, there is one primary binary, always named autoexec.bin.
+构建系统的主要入口如下。
 
-Autoexec.bin is a name checked for by DryOS, and as explained in section 3, can be used to load our code (given some other conditions being true).
+| 文件 | 用途 |
+| --- | --- |
+| `Makefile.globals` | 平台和模块共用的工具链、编译器及参数 |
+| `platform/Makefile` | 平台构建及打包的公共规则 |
+| `modules/Makefile` | 模块构建规则及默认模块集合 |
+| `platform/7D.206/Makefile` | EOS 7D 2.0.6 的配置及入口 |
 
-There are three globally important files:
-```
-/Makefile.globals
-/platform/Makefile
-/modules/Makefile
-```
+## 构建目标示例
 
-There is also a set of per cam files, one per cam, e.g.:
-```
-/platform/7D.206/Makefile
-```
+以下命令从仓库根目录执行。在 Windows 的 MSYS2 中构建时，沿用 README 中的工具链环境和 `make` 变量参数。
 
-
-### Examples
-
-```
-cd platform/7D.206
-make -j6
-```
-This builds for the original EOS 7D on firmware 2.0.6 and builds the selected modules as needed.
-6 jobs are used, typically speed-up is high up to the number of cores on the system, and still useful up to the number of threads.
-Running `make clean` here only cleans this cam, not modules.
-Build output is produced in `platform/7D.206/build`, the main file being `magiclantern.zip`.
-
-
-```
-cd platform
-make -j6
-```
-This builds the EOS 7D package and copies the ZIP to `platform/build/` with a date in its name.
-Running `make clean` here cleans `platform/build` and `platform/7D.206/build`. Modules are cleaned separately.
-Build output is produced in `platform/build`.
-
-
-```
-cd modules/bench
-make -j6
-```
-This builds the benchmark module only.  Running `make clean` here cleans only this module.
-Output goes to `modules/bench/build/`.
-
-
-```
-cd modules
-make -j6
-```
-This builds the default set of 7D modules without packaging a camera build. Running `make clean` here cleans `build/` and the default module build dirs.
-Output goes to `modules/build/`.
-
-
-### Environment variables
-
-The build system can produce different kinds of builds based on environment variables.  This can be a confusing pattern.  Work in 2024 reduced the number of available env vars, a few relevant ones remain:
-
-`CONFIG_QEMU`: if set to y, various fixups to make Magic Lantern code work better in Qemu are performed, as well as extra debugging statements only visible in Qemu.  These builds *will not* run on physical cams.  They will typically hang the cam until battery is removed.  The extra debug output is very useful when diagnosing ML loader problems in qemu, if you're working in this area it's recommended you always run such tests before making a build for a physical cam.
-
-`FATAL_WARNINGS`: if set to y, compiler warnings are elevated to errors.  Good for dev work.  It is expected that all supported cams and modules will compile with this setting.  If not, a bug can be raised and it will be fixed (assuming the build environment was sane).
-
-Thus, to use both options and build for one cam:
-```
-cd platform/7D.206
-make CONFIG_QEMU=y FATAL_WARNINGS=y -j6
+```sh
+make -C platform/7D.206 -j6
 ```
 
-Which env vars were used for a build are not tracked as build dependencies.  This means if you change the options in use, you must manually run `make clean` over the relevant parts.  If you don't, you may have stale binary components, which can lead to dangerous behaviour.
+构建固件版本 2.0.6 的 EOS 7D，按需构建选定的模块。主产物是 `platform/7D.206/build/magiclantern.zip`。`make -C platform/7D.206 clean` 只清理这个机型的构建产物。通常可按处理器核心数选择并行任务数，有时增加到逻辑处理器数还能加速。
+
+```sh
+make -C platform -j6
+```
+
+构建 EOS 7D 的同一个包，并把 ZIP 以带日期的文件名复制到 `platform/build/`。`make -C platform clean` 清理 `platform/build/` 和 `platform/7D.206/build/`。
+
+```sh
+make -C modules/bench -j6
+```
+
+只构建 `bench` 基准测试模块，产物在 `modules/bench/build/`。`make -C modules/bench clean` 清理该模块。
+
+```sh
+make -C modules -j6
+```
+
+构建 7D 的默认模块集合，产物在 `modules/build/`。`make -C modules clean` 清理此目录和默认模块各自的构建目录。修改模块后，重新打包前先清理模块，避免平台构建继续使用旧的模块文件。
+
+## 编译选项
+
+- `CONFIG_QEMU=y` 为 QEMU 启用兼容性处理和专用调试输出。只在模拟器中使用这种构建。把它放进实机会导致相机可能卡死，需要取出电池。调试加载器时，可先用这个选项在 QEMU 中检查启动过程。
+- `FATAL_WARNINGS=y` 将编译警告视为错误，适合检查开发改动。上游期望支持的机型和模块能在正常的工具链环境中通过这一检查。
+
+```sh
+make -C platform/7D.206 -j6 CONFIG_QEMU=y FATAL_WARNINGS=y
+```
+
+Make 不会把选项值的变化识别为构建依赖。更换工具链或调整编译选项时，先清理受影响的平台和模块，再开始构建，避免旧的二进制文件混入产物。
 
 <div style="page-break-after: always; visibility: hidden"></div>

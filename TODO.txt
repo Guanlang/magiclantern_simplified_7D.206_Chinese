@@ -1,111 +1,55 @@
-TODO
+上游历史开发记录
 
-====
-Audit minimal-d678.c for any code that is 200D specific,
-but not guarded.  In general, this still contains a bunch
-of non-generic code from when I was playing around.
-
-That can be unsafe on other cams and must be fixed.
+待办
 ====
 
+- 审查 minimal-d678.c，找出尚未用条件判断保护的 200D 专用代码。
+  该文件仍有早期试验中留下的非通用代码，在其他机型上执行可能不安全。
 
-====
-Make hg and git optional for building (currently disabled).
-Perhaps put in the info from both if they exist?
-If neither exist, NO_SOURCE_CONTROL or something.
-====
+- 使 hg 和 git 成为可选的构建依赖（原记录注明当时已禁用）。
+  两者都可用时可以记录两边的信息。都没有时可以使用 NO_SOURCE_CONTROL 之类的标记。
 
-====
-Qemu 4.2.1 needs testing on more roms.  Ideally, make
-a testing system that isn't so dependent on checksums
-of screenshots, since this is fragile and hard to debug.
+- 用更多 ROM 测试 QEMU 4.2.1。考虑改进测试机制，减少对截图校验和的依赖，
+  因为截图校验容易受变化影响，也难以调试。候选工具有 OpenCV 和 ssdeep。
 
-OpenCV?  ssdeep?
-====
+- 找出未清理的 .lds 文件由哪一步生成，并修复清理流程。可能涉及 QEMU 的 install.sh，
+  或平台构建间接触发的 minimal 构建。也可在 .gitignore 与 .hgignore 中添加规则。
+  确认平台的 clean 目标是否也执行了 minimal 的 clean。
 
-====
-Work out what leaves .lds files lying around, and fix it.
-I think this may be Qemu install.sh.
-Or, add matches to .gitignore & .hgignore.
+- 将 contrib/qemu/install.sh 的 Python 依赖迁移到 Python 3。
+  脚本使用 pip2。改为 pip3 可以让安装命令通过，仍需检查后续测试和 ML 模块生成。
 
-This is the weird minimal builds being linked to platform builds.
-Clean on platform doesn't run clean on minimal?
-====
+已完成
+======
 
-====
-Update Python deps to 3
-    contrib/qemu/install.sh
-This is dependent on pip2.  You can work around by changing to pip3,
-but this is incomplete.  It lets it install (because the pip3 command
-will succeed) but downstream testing and ML module generation is
-presumably broken.
-====
+- 将 lua_fix 合并到 dev。旧分支中同时包含多个项目，初步识别出以下改动。
+  - Lua 改动。
+  - 按键改动及多个机型之间的名称调整。
+  - 菜单配置改动，可能与 Lua 有关。参见 src/config.c。
+  - src/gui-common.c 的改动，可能与菜单配置有关。
+  - COLOR_WHITE 等宏的使用。有些宏曾发生同名冲突，已经另行修复过。
+  - 任务改动，参见 my_task_dispatch_hook。d6-dumper 中或有关于 calle2010 或
+    chris_overseas 移植或修改任务代码的记录，需核查。
+  - edmac 模块，可能与 100D 有关，尚待核查。
+  - src/raw.c 的改动，看起来与 EDMAC 有关。
+  - 100D 支持，从不维护目录移出。
+  - 将计时器相关代码从 dryos.h 移到 timer.h。
+  - EM_SHOW_LIVEVIEW 改名。
+  - 可能有 6D 的桩函数修复，需要确认正确版本。
+  - 镜头与对焦改动。
+  - 可能与 Lua 有关的音频改动，例如 src/audio-lapis.c。
+  - adv_int 高级间隔拍摄模块。
 
+- 更新 QEMU。
+  旧版 QEMU 2.5.0 发布于 2015 年，需要 Python 2。
+  可使用 --python=/path/to/python2 指定解释器。
+  QEMU 2.5.0 默认启用 -Werror，GCC 9 及以上会发出更多警告，直接编译会失败。
+  配置时可通过 QEMU_CFLAGS 排除部分警告，上游新版已修复这些警告的成因。
 
+      QEMU_CFLAGS="-Wno-address-of-packed-member -Wno-format-truncation -Wno-stringop-truncation $QEMU_CFLAGS"
 
+  当时已基本完成更新，目标版本为 QEMU 4.2.1。至少已用 50D ROM 验证 boot=0 和 boot=1，
+  可运行完整相机界面，也可启用 ML 界面。
 
-DONE
-
-====
-lua_fix merge to dev.
-
-This branch seems to have multiple different projects
-at once.  Major pieces so far identified:
-
- - lua changes
- - button changes, names change across multiple cams
- - menu config changes (possibly Lua related?)
-   see e.g. src/config.c
- - src/gui-common.c changes - might be related to above
-   menu config changes?
- - use of e.g. COLOR_WHITE macros.  May need to be
-   careful here as I made changes separately as some of
-   these macros had name collisions that I corrected.
-
- - task changes.  See my_task_dispatch_hook.  Also,
-   I recall some d6-dumper note about calle2010 or
-   chris_overseas porting / changing some task code,
-   that needs checking.
-
- - edmac module (possibly 100D related?  Not checked)
- - changes to src/raw.c, which look edmac related
-
- - 100D support (moved out of unmaintained)
- - timer changes (moved from dryos.h into timer.h)
- - EM_SHOW_LIVEVIEW name change
-
- - some 6D fixes to stubs?  Which version is correct?
-
- - lens / focus stuff
-
- - audio changes?  Possibly Lua related but I think distinct
-   e.g. src/audio-lapis.c
-
- - adv_int / Advanced Intervalometer
-====
-
-====
-Update QEMU
-Qemu 2.5.0 is old (2015) and requires Python 2.  You can specify which
-python interpreter to use with --python=/path/to/python2
-
-2.5.0 doesn't compile with GCC 9 or later without some hacking around,
-as these GCC will give more warnings and -Werror is set.  You can
-add exceptions in configure via QEMU_CFLAGS, a better solution is
-the update as upstream has fixed the causes.
-
-QEMU_CFLAGS="-Wno-address-of-packed-member -Wno-format-truncation -Wno-stringop-truncation $QEMU_CFLAGS"
-
-This is mostly done; good enough for testing.
-Current target is Qemu 4.2.1.
-This works with at least 50D rom, with boot=0 or boot=1,
-full GUI, with ML GUI if chosen.
-====
-
-====
-d6-dumper renamed struct task.name to .task_name.
-I prefer name, but changing to task_name allows finding
-all old uses in order to replace with get_current_task_name().
-
-Can then change back to .name
-====
+- d6-dumper 将 struct task.name 临时改名为 .task_name，以便找出旧引用并换成
+  get_current_task_name()。替换结束后可以把字段名改回 .name。

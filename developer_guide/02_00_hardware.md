@@ -1,61 +1,47 @@
+# 硬件
 
-# Hardware
+## 概述
 
-## Overview
+可以把一台相机看成一个由处理器和外设组成的分布式系统。各设备可以通过中断、共享内存或消息传递通信。设备之间的连线和可用的通信方式取决于硬件，实际开发时需要在目标机型上确认。部分硬件的功能仍在研究。
 
-Each camera can be considered to be a distributed system of processors and peripherals, able to communicate via interrupts, shared memory, or message passing.  Not all devices are connected to all others.  Not all communication options are applicable to all devices; you must use what works.
+### DIGIC
 
-Our knowledge of what devices exist is incomplete.  Our knowledge of what devices can do is limited.  This section will try not to mislead you, but it is bound to contain incomplete information, and likely to contain incorrect information.
+DIGIC（佳能也写作 DiG!C）是佳能相机的主要专用集成电路（ASIC）。它包含一颗或多颗运行主操作系统的 ARM 核心，以及数字信号处理器（DSP）、高精度定时器等外设。
 
-### Digic
+Magic Lantern 对 DIGIC 4 和 5 的支持较成熟。上游也为 DIGIC 6 和 7 做了移植，DIGIC 8 和 X 的支持有限，仍有影响稳定性的问题待定位。佳能在 DIGIC 8 之后采用了 DIGIC X 的命名。
 
-Digic (officially: DiG!C) is the main ASIC for Canon cameras.  This contains one or more ARM cores, which run the primary OS, and many peripherals, including DSPs, high precision timers, etc.
+本文有时用 D4 简写 DIGIC 4，用 D678 表示 DIGIC 6 至 8 等多个世代。[DIGIC 资料](https://en.wikipedia.org/wiki/DIGIC) · [Magic Lantern Wiki](https://wiki.magiclantern.fm/digic)
 
-Digic exists in many generations, with ML having good support for Digic 4 and 5.  There is no generation 9, this was skipped in preference for the term Digic X.  ML support for generations 6 and 7 has had some success, gens 8 and X have limited support with undiagnosed bugs making stable builds not yet possible.
+### 主处理器
 
-This document may use D4 to indicate Digic 4, or D678 to indicate any generation from 6 to 8, inclusive - or other similar constructions.
+从 Magic Lantern 的角度，执行其代码的处理器称为 ICU，DryOS 的许多代码也运行在这里。另一颗重要的处理器称为 MPU。大致来说，ICU 负责用户界面和计算量较大的任务。MPU 负责电池管理、开关和按键等底层任务。MPU 会检测开机事件并唤醒 ICU，也可在电池仓盖打开等情况下关闭相机。
 
-Also see:\
-[https://en.wikipedia.org/wiki/DIGIC](https://en.wikipedia.org/wiki/DIGIC)\
-[https://wiki.magiclantern.fm/digic](https://wiki.magiclantern.fm/digic)
+下表列出这些 DIGIC 世代使用的 ARM 架构。
 
-### Main CPU(s)
+| 世代 | 指令集及处理器特点 |
+| --- | --- |
+| DIGIC 4、5 | ARMv5TE。单颗 DIGIC 通常是单核心，可以通过缓存锁定改变实际执行的部分 ROM 指令。 |
+| DIGIC 6 | ARMv7-R，具有内存保护单元（英文缩写 MPU，与上文的相机处理器同名）。有主从 CPU，可能位于同一芯片。目前没有证实通用的 ROM 代码替换方式。 |
+| DIGIC 7、8、X | ARMv7-A，双核共用 RAM。有完整的内存管理单元（MMU），可通过映射替换较大范围的 ROM 代码。ARM GIC 提供处理器间中断，DryOS 还提供至少两种远程过程调用（RPC）方式。 |
 
-The main CPU, from an ML perspective, is termed the ICU.  Our code runs here.  A lot of DryOS code runs here, also.  An important secondary CPU is termed the MPU.  An approximate split of their duties is that the ICU handles UI and CPU intensive tasks, while the MPU handles low-level tasks such as battery management, switch and button handling.  In some senses, the MPU is the primary CPU: it is responsible for detecting power on events and bringing the ICU up.  The MPU is also responsible for turning the cam off should e.g., the battery door be opened.
+这些机型均支持 Thumb 指令。佳能所说的双 DIGIC 机型可能有两颗独立芯片。例如 EOS 7D Mark II 配备两颗 DIGIC 6，近似于双插槽系统。EOS 7D 则有双 DIGIC 4，主从 CPU 各有其 ROM 和 RAM。[EOS 7D 2.0.6 固件结构](../platform/7D.206/README.md)
 
-There are three main families of ARM used across Digic gens that we care about.  D45 uses ARMv5TE.  D6 uses ARMv7-R.  This has a Memory Protection Unit (MPU!  But not the same MPU as above).  D78X use ARMv7-A and have a full MMU.
+有些相机用较早世代的副 DIGIC 芯片处理特定任务，例如 EOS-1D X 的主处理器是 DIGIC 5，自动曝光另由 DIGIC 4 处理。
 
-D45 are single core parts.
+一些世代有普通版和「+」版，例如 EOS 5D Mark III 的 DIGIC 5+。这些型号似乎沿用同一基本设计，可能用更小的制造工艺和更高的时钟频率。佳能宣称部分型号的性能差距达到三倍。对逆向分析而言，已知差异不大。
 
-D6 are less well understood.  There's a Master and Slave CPU, both ARMv7-R.  These might be on the same chip.
+### 专用处理器
 
-D78X parts are true dual-core, with shared RAM.  They have ARM GIC and can communicate in a standard manner via interrupts.  In addition, DryOS provides at least two RPC mechanisms.
+某些专用任务通过 API 或消息传递交给其他处理器。外部代码通常只接触接口，因此这些设备内部的机制了解得较少。
 
-Some cams are described by Canon as Dual Digic.  E.g. the 7D Mark II, which has two independent Digic 6 ASICs.  This probably makes it somewhat equivalent to a dual-socket, dual-core system.
+对吞吐量或延迟要求高的操作，例如 JPEG 或视频压缩，可能由专用加速电路执行。部分世代也发现了 FPGA 的迹象。早期机型可能先用 FPGA 实现，之后再转为 ASIC。
 
-Some cams have a secondary Digic, of a lower generation, used for a subset of tasks.  For example, the 1DX is D5, but uses a D4 for auto-exposure.
+具备网络功能的相机通常把网络处理分配给其他设备。DIGIC 7、8 和 X 上有采用 Xtensa 指令集、内部称作 Lime 的处理器。ICU 可以向 Lime 发送命令，Lime 可能直接控制 Wi-Fi 芯片。
 
-Lastly, and least important to ML, some Digic gens come in a normal and "+" variant.  E.g. the 5D Mark III is Digic 5+.  These plus variants don't seem to have extra capabilities, and are likely the same fundamental design, perhaps die-shrunk, and clocked higher.  From a processing power perspective this is important - Canon claims a 3x improvement between some plus and non-plus parts.  From a reverse engineering perspective the differences are minimal.
+### 其他外设
 
-Points of note:
+相机还通过内存映射输入输出（MMIO）控制大量外设。例如 DMA 控制器负责数字数据传输。ADTG 可能是控制传感器读出时序的器件，由数字配置控制模拟部分。
 
-- All cams can run Thumb instructions
-- D45 can use cache locking to "edit" instructions in code ROM
-- D78X have MMU so can "edit" large regions of code ROM
-- D6 doesn't have a proven way to "edit" ROM
-
-### Secondary processors
-
-There are further processors for specialised tasks.  Since these are utilised via APIs and / or message passing, their internals are poorly understood.
-
-Tasks that are performance critical (either throughput or latency) may run on some accelerator.  E.g., JPEG compression, video compression.  These are likely ASICs, though there are signs that FPGAs are used in some generations.  Possibly, early implementations use FPGA, which are later converted to ASICs.
-
-Cams with integrated networking typically delegate this to another part.  On D78X this is Xtensa ISA and internally named "Lime".  The ICU can command Lime, which, presumably, directly controls some WiFi SoC.
-
-### Other peripherals
-
-Not all devices are processors.  There are many MMIO devices, critical to controlling the camera.  Some are digital, e.g. the DMA controller.  Some border on analog, e.g. there's a unit named ADTG which is believed to be a timing generator, used for controlling how the sensor is read out.  Digital configuration, most likely controlling analog hardware.
-
-MMIO addresses are used by the ICU (and potentially other processors) to configure, control, or read information from, these peripherals.
+ICU 和其他处理器可通过 MMIO 地址配置、控制外设，或读取外设状态。
 
 <div style="page-break-after: always; visibility: hidden"></div>

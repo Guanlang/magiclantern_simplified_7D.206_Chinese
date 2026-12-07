@@ -1,58 +1,40 @@
-## Using EDMAC
+## 使用 EDMAC
 
-_The following is rough notes only and needs re-working_
+以下是仍待核对的开发笔记，地址示例来自 EOS 200D。
 
-"Channel": DryOS holds a global array, each element holding an EDMAC register and associated ModeInfo, e.g.:
-uint D0004100h channel\_addr
+### 通道
+
+DryOS 的一个全局数组记录 EDMAC 寄存器地址及对应的 `ModeInfo`。每个元素描述一个通道，DIGIC 8 及更新世代称为端口。一个元素可以有如下内容。
+
+```text
+uint D0004100h channel_addr
 uint 2C05h     ModeInfo
+```
 
-Each element is a "channel" (Digic >= 8 calls these "ports").  The channel\_addr values are often
-laid out in groups, evenly separated by 0x100.  They can jump by large amounts between groups.
-Presumably the EDMAC unit itself has more registers than channels assigned to DryOS for EDMAC.
+`channel_addr` 往往按组分布，组内的相邻地址相隔 `0x100`，组间相隔可能较大。EDMAC 单元本身可能还有未分配给 DryOS 的寄存器。
 
-On 200D, the channel array starts at 0x66264 and holds 0x35 elements.  I call this DmacInfo\_global.
-Many EDmac functions ref this array, including ConnectReadEDmac().  Functions often do a size check
-early on to ensure they're not going out of bounds.  Max channel index on 200D is 0x34.
+在 200D 上，该数组从 `0x66264` 开始，共有 `0x35` 个元素。笔记中将它命名为 `DmacInfo_global`。许多 EDMAC 函数都使用这个数组，包括 `ConnectReadEDmac()`。相关函数通常先检查索引范围。200D 的最大通道索引为 `0x34`。
 
-"Resources": these are in essence devices that can be utilised via EDMAC.  
-Code often calls these Engine Resources.  "Engine" seems to mean something
-like "hardware devices accessed via EDMAC".
+### 资源
 
-The top-level struct for Resources I call ResourceInfo\_global.  This is indexed by blockNum,
-on 200D, max of 0x37.  Size is 0x1b8 total, 0x37 size 8 elements; two pointers each.
-On 200D, 0x10998 is a pointer to this global.  This represents "blocks" of "entries";
-each block is some distinct category or purpose.  Some purposes are known:
-ResourceInfo\_global[0] holds EDMAC resources designated for writes, 1 is for reads,
-2 is read-write, and so is 3.  Possibly 2 and 3 are different directions, RW vs WR,
-which could explain why there are separate groups.
+EDMAC 资源是可通过 EDMAC 使用的设备。代码中也用「Engine Resources」称呼这些设备。
 
-ML *inconsistently* refers to groups 2 and 3 as "connections".  So, when old code notes or docs
-mentions an EDMAC connection, this *may* be referring to getting a RW channel via this mechanism.
-Sometimes, 2 is called "write connections", 3 "read connections".
+笔记中将资源的顶层结构称为 `ResourceInfo_global`。它用 `blockNum` 索引。200D 上的 `0x10998` 保存指向这个全局结构的指针。该数组有 `0x37` 项，每项占 8 字节、包含两个指针，总共 `0x1b8` 字节。数组中的每项是包含条目的资源区块。区块 0 用于写入，区块 1 用于读取，区块 2 和 3 都可读写。两者可能分别表示读写与写读两个方向。
 
-As noted, ResourceInfo\_global is an array of pointer pairs.  Each array element represents
-a block, but a block contains nothing but entries.  Each pointer has type ResInfo\_entry \*,
-the first is entry\_prev, the second entry\_next.  Canon code has a slightly odd trick,
-where the prev pointer of the first element in the list, and the next pointer of the last element,
-point to the pointer-pair in ResourceInfo\_global.  This isn't a valid ResInfo\_entry, so when
-walking the list you must check the pointer address before accessing ResInfo\_entry fields.
-This also means that a block containing no entries will consist of two pointers both pointing
-to the address of the first pointer.
+历史的 Magic Lantern 代码有时将区块 2 和 3 称为「连接」。有些地方具体称区块 2 为「写连接」、区块 3 为「读连接」。阅读旧代码时要结合实际的资源访问方式判断。
 
-Before doing anything with EDMAC, you should create a lock for the set of resources / devices you
-wish to use, then later take the lock.  You pass a packed array of {u16 entryIndex, u16 blockNum},
-each a Resource, and a count, to CreateResLockEntry().  This inserts each Resource into the requested
-block (your lock can simultaneously target multiple blocks).  The returned lock can later be
-used to either obtain all resources, or non-fatally fail.
+`ResourceInfo_global` 的每个元素保存两个 `ResInfo_entry *` 指针，分别为 `entry_prev` 和 `entry_next`。区块中首个条目的前向指针和最后一个条目的后向指针会指向 `ResourceInfo_global` 中相应的指针对。在遍历时必须先检查地址，再决定能否读取 `ResInfo_entry` 的字段。空区块的两个指针均指向其中第一个指针的地址。
 
-ML code doesn't have a struct for Resources, it hard-codes them into a uint32\_t, e.g.:
+### 锁定资源
 
-    resource = 0x00010000 + i; /* read edmac channel */
+调用 EDMAC 前，先为需要使用的资源创建设备锁，再尝试获得该锁。向 `CreateResLockEntry()` 传入一个紧凑的 `{u16 entryIndex, u16 blockNum}` 数组以及元素数量。每个数组元素指向一个区块中的资源。一个锁可以横跨多个区块，之后可以用它尝试一次取得全部资源，失败时可以按普通错误处理。
 
-That's a reference to block 1 (EDmac reads), entry i.
+Magic Lantern 把资源的区块号和条目索引合并存入 `uint32_t`。例如下式表示区块 1（读取）的条目 `i`。
 
+```c
+resource = 0x00010000 + i; /* 读取 EDMAC 通道 */
+```
 
-read\_edmacs[] and write\_edmacs[] in edmac.c are found by dumping the contents of blocks 0 and 1.
-Are they?  Docs + forum doesn't really specify.  I think this might be blocks 0 + 2, and 1 + 3.
+`edmac.c` 中 `read_edmacs[]` 和 `write_edmacs[]` 的来源仍待核对。笔记认为这些值可能分别来自读区块 1 和 3、写区块 0 和 2，也有记录只提到区块 0 和 1。
 
 <div style="page-break-after: always; visibility: hidden"></div>

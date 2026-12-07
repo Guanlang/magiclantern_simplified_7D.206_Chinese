@@ -1,85 +1,51 @@
-End goal is a .md file per section, and some scripting that
-generates a PDF from that, with an auto-generated TOC.
+开发指南编写计划
+================
 
-Filename format is something like:
-00_01_credits.md
-We glob the filenames and generate in order, the intention
-being the numbers can be used to generate chapter and section
-headings, the rest of the name being the section title.
+每个章节用一个 Markdown 文件，再由脚本按文件名顺序生成文档和目录。
+文件名示例为 00_01_credits.md。开头的数字用于决定章、节顺序。
+文档与源码放在同一仓库，以便同步维护。早期计划也包括从旧 HACKING.rst
+中整理仍适用的内容。
 
-Keep the docs in tree, so devs have a single place for everything,
-and we have a better chance of keeping things in sync.
+封面、鸣谢与简介
+- 从 doc/CREDITS.txt 获取早期开发者名单，与后续参与者的名单一起整理。
 
-Go through HACKING.rst to take the relevant parts.
+DryOS
+- 基于 ITRON v4。
+- 采用基于任务的实时调度，由中断驱动。
+- 任务调度及各优先级的含义。
+- 用消息传递控制外设。
+- 状态机，用于何处待梳理。
 
-====
+硬件
+- 由多个处理器组成的分布式系统，通过消息及共享内存连接。
+- 不同 DIGIC 世代使用的 ARM 架构和各世代的重要差异。
+- ICU、MPU、网络处理器、JPCORE 等。
+- DMA 控制器和可重映射的通道。
 
-Cover page
-Credits (get old dev names from doc/CREDITS.txt, combine with new people)
-Intro
+Magic Lantern 架构
+- 引导过程及流程图，包括相机引导标志、引导卡、autoexec.bin、插入 ML 后将控制交还 DryOS。
+- 主要常驻组件，包括初始化任务、TASK_OVERRIDE 替换的系统任务、ML 的后台任务、
+  断言和中断处理程序。若干项仍待确认。
+- 平台目录及 FEATURE、CONFIG、internals.h 的用途。
+- 模块的设计动机及限制。
 
-DryOS - this should list the parts of DryOS it's important for devs to be aware of / understand
-    ITRON v4 based
-    Task based, real-time, interrupt driven
-    Task scheduler - incl what priorities mean
-    Message passing - incl controlling peripherals
-    State machine stuff?
+构建
+- 工具链与其他依赖，平台和模块的 Make 目标，以及 ZIP 打包。
+- CONFIG_QEMU 用于启用模拟器辅助选项和额外日志。模拟器的产物只供 QEMU 使用。
+- FATAL_WARNINGS 用于把警告视为错误。
 
-Hardware
-    Multiple processors; a distributed system connected by messages and shared memory
-    Different digic gens ARM
-        Important quirks per generation
-    ICU, MPU, network, JPCORE, etc
-    DMA controller - has channels which can be remapped
+调试
+- LED 闪烁、early_printf、uart_printf。
+- DryosDebugMsg。核对 dumpf() 是否可将其日志写到卡。
+- console_puts。核对 CONSOLE_DEBUG 被取消定义的原因。
+- 检查可输出到调试控制台的函数及界面。
+- bmp_printf、Don't Click Me 和 QEMU。
 
-ML Architecture
-    Boot process, incl diagram
-        Camera boot flag
-        Bootable card
-        autoexec.bin
-        Injecting ML then transferring control to DryOS
-    Major resident parts
-        Init task hijack?
-        OS task hijack (TASK_OVERRIDE)
-        Persistent ML tasks?
-        Assert handler(s)
-        Interrupt handler(s)?
-    Per cam stuff
-        platform dirs
-        FEATURE vs CONFIG vs internals.h
-    Modules
-        Presumed rationale
-        Limitations / problems
+功能移植
+- 说明容易产生疑问的代码，给出移植时可以跟做的示例。
+- 简单功能示例，例如 30 分钟录像计时。找出功能开关、检查使用位置和依赖并测试。
+- EDMAC。
 
-Build guide
-    Requirements
-    platform make, make zip
-    Extra options
-        CONFIG_QEMU - enable extra debug logging when run in Qemu, incompatible with phys cam
-        FATAL_WARNINGS
-
-Debugging
-    LED blinking
-    early_printf
-    uart_printf
-    DryosDebugMsg - dumpf() allegedly writes these to disk?  Needs checking
-    console_puts - looks useful but it's disabled by undef CONSOLE_DEBUG, why?
-    Printing to console (which funcs even do this?) + display of console
-    bmp_printf
-    Don't Click Me
-    Qemu
-
-Feature Implementation: Details & Walkthroughs
-- a place for more detailed look at code,
-  something like walkthroughs for important / confusing areas,
-  especially things needed during new ports
-
-    Enabling a simple feature example (30 min timer?)
-        Find feature flag, check usage in code, find deps, test
-    EDMAC
-
-Qemu-eos - forked Qemu with additional EOS support
-    Qemu regression testing system - check if ML or Qemu changes broke expected behaviour
-    run_qemu.py - simplify Qemu CLI, expose various debug logging options
-
-
+QEMU EOS
+- 回归测试，用于检查 ML 或 QEMU 的改动是否影响预期行为。
+- run_qemu.py 简化模拟器命令行操作并提供日志选项。
