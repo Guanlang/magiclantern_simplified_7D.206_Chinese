@@ -39,10 +39,6 @@ docs/latex
 pymite-nat.c
 pymite-img.c
 platform/*/build
-platform/all/autoexec-all
-platform/all/autoexec-fir
-platform/all/ML
-platform/all/build
 doc/*.aux
 doc/*.out
 doc/*.pdf

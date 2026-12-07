@@ -1,11 +1,4 @@
-# This makefile can be used directly, to build zips for all the default enabled cams,
-# or invoked by platform/99D/Makefile to build one for one cam (including non-default).
-#
-# Note that there is significant code duplication (at the Make level) between
-# this platform/Makefile and installer/Makefile.
-# This greatly reduces complexity of the Make code at the expense of higher
-# maintenance cost (but we very rarely change the build system).
-# If you find bugs here, you should check if they exist there, too.
+# Build the EOS 7D package from platform/ or from platform/7D.203/.
 TOP_DIR ?= ..
 
 SRC_DIR = $(TOP_DIR)/src
@@ -68,45 +61,13 @@ ZIP_MODULES_DIR = $(ZIP_DIR)/ML/modules
 # for any post-module-build but per-cam, pre-zip processing:
 CAM_MODULES_DIR = $(BUILD_DIR)/modules
 
-ML_CAMS = \
-    100D.101 \
-    1100D.105 \
-    1300D.110 \
-    200D.101 \
-    500D.111 \
-    50D.109 \
-    550D.109 \
-    5D2.212 \
-    5D3.113 \
-    5D3.123 \
-    5D4.133 \
-    600D.102 \
-    60D.111 \
-    650D.104 \
-    6D.116 \
-    6D2.111 \
-    700D.115 \
-    70D.112 \
-    750D.110 \
-    77D.110 \
-    7D2.112 \
-    80D.103 \
-    850D.100 \
-    EOSM.202 \
-    M6II.111 \
-    M50.110 \
-    R.180 \
-    R5.152 \
-    RP.160 \
-    SX70.111 \
-    SX740.102 \
-    XF605.101
+ML_CAMS = 7D.203
 
 .PHONY: clean zip_contents disk_image $(BUILD_DIR) FORCE
 
 # Construct targets for the default cams
 #
-# R.180 -> R.180/build/cam_complete
+# 7D.203 -> 7D.203/build/cam_complete
 ML_PLATFORM_TARGETS = $(addsuffix /$(BUILD_DIR)/cam_complete, $(ML_CAMS))
 
 ifeq ($(notdir $(shell pwd)),$(notdir $(PLATFORM_DIR)))
@@ -256,22 +217,10 @@ zip_contents:: $(BUILD_DIR)/$(ML_MODULES_SYM_NAME) \
 	$(PYTHON) $(PLATFORM_DIR)/copy_included_modules.py modules.included $(CAM_MODULES_DIR) $(ZIP_MODULES_DIR)
 endif
 
-# If installer/99D/ML-SETUP.FIR exists, use it, otherwise
-# try and use the existing platform/99D/ML-SETUP.FIR
-ifneq ("$(wildcard $(INSTALLER_DIR)/$(ML_MODEL_DIR)/$(INSTALLER_FIR))","")
-zip_contents:: $(INSTALLER_DIR)/$(ML_MODEL_DIR)/$(INSTALLER_FIR) | $(BUILD_DIR)
-	-$(CP) $(INSTALLER_DIR)/$(ML_MODEL_DIR)$(INSTALLER_FIR) $(ZIP_DIR)/
-
-# FIXME enable the make command when we're ready to test installer builds;
-# for now I'm working on platform builds
-$(INSTALLER_DIR)/$(ML_MODEL_DIR)/$(INSTALLER_FIR): | $(BUILD_DIR)
-#	$(MAKE) -C $(INSTALLER_DIR)/$(ML_MODEL_DIR) build_fir
-else
-# No installer for this cam; try and use the pre-built
-# installer FIR; but failure is allowed since some cams
-# don't have that, either.
-zip_contents:: | $(BUILD_DIR)
-	-$(CP) $(INSTALLER_FIR) $(ZIP_DIR)/
+# The 7D installer is the prebuilt file tracked in the camera directory.
+ifeq ($(IS_PLATFORM_LEVEL_BUILD),)
+zip_contents:: $(INSTALLER_FIR) | $(BUILD_DIR)
+	$(CP) $< $(ZIP_DIR)/
 endif
 
 
