@@ -21,7 +21,6 @@ eos
 font-*.c
 font-*.in
 *.tar
-*.zip
 *.orig
 tags
 *.jpg
