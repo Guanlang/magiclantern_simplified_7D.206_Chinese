@@ -19,20 +19,20 @@ There are three globally important files:
 
 There is also a set of per cam files, one per cam, e.g.:
 ```
-/platform/7D.203/Makefile
+/platform/7D.206/Makefile
 ```
 
 
 ### Examples
 
 ```
-cd platform/7D.203
+cd platform/7D.206
 make -j6
 ```
-This builds for the original EOS 7D on firmware 2.0.3 and builds the selected modules as needed.
+This builds for the original EOS 7D on firmware 2.0.6 and builds the selected modules as needed.
 6 jobs are used, typically speed-up is high up to the number of cores on the system, and still useful up to the number of threads.
 Running `make clean` here only cleans this cam, not modules.
-Build output is produced in `platform/7D.203/build`, the main file being `magiclantern.zip`.
+Build output is produced in `platform/7D.206/build`, the main file being `magiclantern.zip`.
 
 
 ```
@@ -40,7 +40,7 @@ cd platform
 make -j6
 ```
 This builds the EOS 7D package and copies the ZIP to `platform/build/` with a date in its name.
-Running `make clean` here cleans `platform/build` and `platform/7D.203/build`. Modules are cleaned separately.
+Running `make clean` here cleans `platform/build` and `platform/7D.206/build`. Modules are cleaned separately.
 Build output is produced in `platform/build`.
 
 
@@ -70,7 +70,7 @@ The build system can produce different kinds of builds based on environment vari
 
 Thus, to use both options and build for one cam:
 ```
-cd platform/7D.203
+cd platform/7D.206
 make CONFIG_QEMU=y FATAL_WARNINGS=y -j6
 ```
 

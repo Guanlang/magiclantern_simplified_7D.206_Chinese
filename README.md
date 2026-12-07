@@ -1,56 +1,57 @@
-# Magic Lantern for Canon EOS 7D
+# 初代 EOS 7D · Magic Lantern 2.0.6 简体中文版
 
-此分支的目标是**初代 EOS 7D，佳能固件 2.0.3**。请先在相机设置菜单核对固件版本。仓库名包含 `7D.206_Chinese`，现有移植目录是 `7D.203`，相机菜单沿用原版，本文提供中文说明。固件为 2.0.6 的机身需要对应版本的移植。可查阅[独立的 7D 2.0.6 实验移植](https://github.com/ssh-den/magiclantern_simplified_7d/tree/dev/platform/7D.206)。
+默认目标为**初代 Canon EOS 7D，佳能固件 2.0.6**。首次启动默认使用简体中文，覆盖主菜单、常用选项、帮助、模块介绍和 7D 专用的 RAW 1:1 裁切提示。在「设置 → 语言」按 `SET` 可即时切换英文和简体中文。语言资源缺失或损坏时会保留可用语言，首次启动时回退为英文。未收录的运行时文字会显示原文。
 
-## 获取并构建
+2.0.6 的基础移植曾由原作者在一台 EOS 7D 上测试。本分支验证了交叉编译、ZIP 结构以及 ARM 上的中文资源加载。中文版本的实际机身启动和拍摄功能仍待验证。[原移植的实测记录](platform/7D.206/README.md#status)
 
-使用 Ubuntu 24.04 或 WSL2 中的 Ubuntu。默认 Makefile 从 `/usr/bin` 查找 ARM 工具链。若使用 Arm 官方工具链压缩包，把 `ARM_BINPATH` 设为解压后的 `bin` 目录。此分支用 Arm GNU Toolchain 13.3.Rel1 做过交叉编译。
+## 更新已有的 Magic Lantern 卡
+
+1. 在佳能菜单中确认机身是初代 EOS 7D，固件号为 `2.0.6`。备份 CF 卡和已有设置。[佳能 2.0.6 固件说明](https://www.usa.canon.com/support/canon-product-advisories/firmware-notice-eos-7d-firmware-version-2-0-6)
+2. 使用已启用启动标志的机身和一张已设为可启动的 CF 测试卡。将本分支生成的 ZIP 解压到卡根目录，配套更新 `autoexec.bin` 和整个 `ML/` 目录。
+3. 关机后插卡再开机。按删除键打开菜单，检查中文和「设置 → 语言」。先确认基本功能，再按需在「模块」里启用 RAW 录制等模块。
+
+这个 ZIP 用于从 CF 卡启动，包内没有安装 `.FIR`。`2.0.3` 的 `ML-SETUP.FIR` 对应旧固件。若机身尚未启用启动标志，请先查看原移植的 CF 卡说明，其中也标注了 7D 2.0.6 首次 USB 安装的验证范围。[CF 卡准备说明](platform/7D.206/README.md#installing-on-a-cf-card)
+
+## 构建
+
+在 Ubuntu 或 WSL2 的 Ubuntu 中准备 GNU Make、主机 C 编译器、ARM 交叉编译器、Python 3、Docutils 和 ZIP 工具。若使用单独下载的 Arm GNU 工具链，将 `ARM_BINPATH` 指向其 `bin` 目录。交叉编译验证使用 Arm GNU Toolchain 13.3.Rel1。
 
 ```bash
 sudo apt update
 sudo apt install --no-install-recommends git build-essential gcc-arm-none-eabi \
   binutils-arm-none-eabi libnewlib-arm-none-eabi python3 python3-docutils zip unzip
 
-git clone --branch 7d-only https://github.com/Guanlang/magiclantern_simplified_7D.206_Chinese.git
+git clone --branch 7d-206-zh https://github.com/Guanlang/magiclantern_simplified_7D.206_Chinese.git
 cd magiclantern_simplified_7D.206_Chinese
-
-make -C platform/7D.203 -j"$(nproc)"
-unzip -t platform/7D.203/build/magiclantern.zip
+make -C platform/7D.206 -j"$(nproc)"
+python3 tools/localization/check_7d_package.py platform/7D.206/build/magiclantern.zip
 ```
 
-生成的 `platform/7D.203/build/magiclantern.zip` 包含 `autoexec.bin`、已有的 `ML-SETUP.FIR`、`ML/modules/7D_203.sym`、模块和其他运行资源。`make -C platform` 也构建 7D，并在 `platform/build/` 留一份带日期的 ZIP。
+构建会生成 `platform/7D.206/build/magiclantern.zip`，其中有 `autoexec.bin`、`ML/modules/7D_206.sym`、20 个模块和 `ML/LANG/`、`ML/fonts/` 中的中文资源。`make -C platform` 也默认构建 2.0.6，并在 `platform/build/` 留一份带日期的 ZIP。
 
-若修改了模块，先清理模块输出，再重新打包。切换编译器或构建选项时，同时清理模块和机身输出。
+改过模块后，先运行 `make -C modules clean` 再重新打包。换工具链或编译选项时，同时执行 `make -C platform/7D.206 clean`。平台目录和模块目录的构建说明可查阅[开发指南](developer_guide/04_00_building_ML.md)。
 
-```bash
-make -C modules clean
-make -C platform/7D.203 clean
-make -C platform/7D.203 -j"$(nproc)"
-```
-
-`rst2html` 或 `rst2html5` 找不到时，检查 `python3-docutils`。编译器找不到 `wchar.h` 等 C 库头文件时，检查 `libnewlib-arm-none-eabi`。`make -C modules -j"$(nproc)"` 可单独构建模块。
-
-## 在相机上使用
-
-本分支的构建属于开发验证，尚未在真机上验证。首次使用 Magic Lantern 时，使用有真机记录的 `7D203` 历史构建，例如 `lua_fix.2020Dec28.7D203`。具体步骤见[7D 历史版真机安装记录](https://github.com/marcpauner/eos7d-magiclantern-lab/blob/main/docs/02-magic-lantern.md#installing-on-the-camera-done-by-hand-at-your-own-risk)。
-
-1. 核对机身为初代 EOS 7D、佳能固件为 2.0.3。备份 CF 卡并充满电池。
-2. 按所用历史构建的说明准备 CF 卡。将 ZIP 的内容解压到卡根目录，使 `autoexec.bin`、`ML-SETUP.FIR` 和 `ML/` 位于同一层。首次安装按历史版说明从佳能的「固件版本」菜单启动 `ML-SETUP.FIR`，按屏幕提示完成。
-3. 重启后，使用机身的删除键打开 Magic Lantern 菜单。在 Modules 页启用需要的模块，再重启加载。按住 `SET` 开机可在当前会话跳过 Magic Lantern。
-4. 开发测试时使用单独的 CF 卡，并让 `autoexec.bin`、`ML/` 和 `.sym` 来自同一次构建。卸载或关闭机身启动标志时，按所用历史构建的卸载说明操作。
-
-## 修改代码
+## 修改源码和翻译
 
 | 路径 | 用途 |
 | --- | --- |
-| `scripts/` | Lua 脚本。可从 `hello.lua` 开始，修改脚本后放到卡上的 `ML/scripts/`，并在相机上启用 `lua` 模块。仅修改卡上的脚本时可以直接替换文件。 |
-| `platform/7D.203/features.h` | 决定 7D 编译哪些内置功能。修改后重新构建机身包。 |
-| `platform/7D.203/gui.h` | 7D 的按键和界面事件映射。 |
-| `src/` | 共享功能源码，例如 `menu.c`、`shoot.c` 和 `raw.c`。其中的编译条件也用于保留平台差异。 |
-| `modules/` | 可选模块和共享依赖。`platform/7D.203/modules.included` 决定入包清单，`modules/Makefile` 指定默认构建的模块。新增入包模块时同步更新这两处。 |
-| `platform/7D.203/consts.h`、`internals.h`、`stubs.S` | 7D 2.0.3 的机身参数、核心配置和 ROM 函数入口。修改前用同版本固件核对，再做真机测试。 |
-| `platform/7D_MASTER.203/`、`installer/7D.203/` | 7D 的另一颗 DIGIC 和旧安装器源码，供移植和排错时参考。日常构建直接打包仓库已有的 `platform/7D.203/ML-SETUP.FIR`。 |
+| `platform/7D.206/` | 2.0.6 构建目标、机身差异、模块清单。该平台复用 `platform/7D.203/` 中仍适用的头文件。 |
+| `src/language.c`、`src/language_file.c` | 读取 CF 卡词库，管理语言切换和资源回退。 |
+| `data/localization/zh_cn.json` | 引用的基础简体中文词库。 |
+| `data/localization/7d206.json` | 7D 补译与用词修订。`source` 必须与英文原文一致，修改 `translation` 后重新构建 ZIP。格式化文字保留 `%d`、`%s` 等参数。 |
+| `data/fonts/zh_cn.bfn` | 机内中文字库。构建会直接打包此文件。 |
+| `modules/`、`scripts/` | 可选模块和 Lua 脚本。调整入包模块时，同步检查 `modules/Makefile` 和 `platform/7D.206/modules.included`。 |
 
-可以先改脚本、菜单文字或单个模块，再检查对应的构建产物。相机界面的汉字还需要字库覆盖及文字渲染支持。`CONFIG_QEMU=y` 供模拟器调试使用，真机测试包使用默认配置重新干净构建。7D 的双 DIGIC 启动限制意味着 QEMU 只能为早期启动提供部分验证。[7D 的 QEMU 实测记录](https://github.com/marcpauner/eos7d-magiclantern-lab/blob/main/docs/03-qemu.md#what-works-and-where-it-stops)
+包校验若报告缺字，用 Pillow 和指定版本的 Noto Sans CJK SC 补充字形，再重新构建。原字体输入的 SHA-256 是 `2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b`。[固定版本的原始字库](https://github.com/ryulin456/magiclantern_simplified/blob/6f1bb16b853c8046a05c68f86f7ac02e4a727691/data/fonts/source/NotoSansCJKsc-Regular.otf)
 
-Magic Lantern 根据 GPLv2 分发。许可证见 [COPYING](COPYING)，项目背景见 [Magic Lantern 上游仓库](https://github.com/reticulatedpines/magiclantern_simplified)。
+```bash
+python3 tools/localization/extend_font.py data/fonts/zh_cn.bfn data/localization/zh_cn.json \
+  --overlay data/localization/7d206.json --source-font /path/to/NotoSansCJKsc-Regular.otf \
+  --output data/fonts/zh_cn.bfn
+```
+
+## 源码与许可
+
+- 2.0.6 平台和相关模块来自 `ssh-den` 的 7D 移植。本分支保留原移植的固件签名、内存边界和模块加载检查。[固定移植提交 `6ada3b4`](https://github.com/ssh-den/magiclantern_simplified_7d/tree/6ada3b49a5c4a0d01a1850771d4579b8ea4d9580)
+- 语言加载器、基础词库和 BFNT 字库来自 `ryulin456` 的 R4 源码。7D 的补译和新增字形与基础资源一起打包。[中文项目](https://github.com/ryulin456/magiclantern-zh) · [固定 R4 提交 `6f1bb16`](https://github.com/ryulin456/magiclantern_simplified/tree/6f1bb16b853c8046a05c68f86f7ac02e4a727691)
+- Magic Lantern 代码遵循 GPLv2，字体遵循 SIL OFL 1.1。[代码许可](COPYING) · [Noto Sans SC 许可](doc/OFL-NotoSansSC.txt) · [Noto Sans CJK 许可](doc/OFL-NotoSansCJK.txt)

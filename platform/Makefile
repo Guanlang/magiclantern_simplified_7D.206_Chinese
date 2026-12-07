@@ -186,7 +186,9 @@ endif
 $(ZIP_DIR): | $(BUILD_DIR)
 	$(CP) $(TOP_DIR)/data/cropmks/*.bmp $(BUILD_DIR)/zip/ML/cropmks
 	$(CP) $(TOP_DIR)/data/vram/*.lut $(BUILD_DIR)/zip/ML/data
-	-$(CP) -v $(TOP_DIR)/doc/cam/* $(BUILD_DIR)/zip/ML/doc
+ifneq ($(wildcard $(TOP_DIR)/doc/cam/*),)
+	$(CP) $(TOP_DIR)/doc/cam/* $(BUILD_DIR)/zip/ML/doc
+endif
 	$(CP) $(TOP_DIR)/data/fonts/*.rbf $(BUILD_DIR)/zip/ML/fonts
 	$(CP) $(TOP_DIR)/scripts/*.lua $(BUILD_DIR)/zip/ML/scripts
 	$(CP) $(TOP_DIR)/scripts/lib/*.lua $(BUILD_DIR)/zip/ML/scripts/lib
@@ -194,6 +196,20 @@ $(ZIP_DIR): | $(BUILD_DIR)
 
 zip_contents:: $(ZIP_DIR) $(BUILD_DIR)/autoexec.bin $(BUILD_DIR)/magiclantern.bin | $(BUILD_DIR)
 	$(CP) $(BUILD_DIR)/autoexec.bin $(ZIP_DIR)/
+
+LANG_DATA = $(TOP_DIR)/data/localization
+ZH_CATALOG = $(BUILD_DIR)/zh_cn.lng
+
+$(ZH_CATALOG): $(LANG_DATA)/zh_cn.json $(LANG_DATA)/7d206.json $(TOP_DIR)/tools/localization/catalog.py | $(BUILD_DIR)
+	$(PYTHON) $(TOP_DIR)/tools/localization/catalog.py $< --overlay $(LANG_DATA)/7d206.json --output $@.tmp
+	$(MV) $@.tmp $@
+
+zip_contents:: $(ZH_CATALOG) | $(ZIP_DIR)
+	mkdir -p $(ZIP_DIR)/ML/LANG
+	$(CP) $(ZH_CATALOG) $(ZIP_DIR)/ML/LANG/
+	$(CP) $(TOP_DIR)/data/lang/INDEX.TXT $(ZIP_DIR)/ML/LANG/
+	$(CP) $(TOP_DIR)/data/fonts/zh_cn.bfn $(ZIP_DIR)/ML/fonts/
+	$(CP) $(TOP_DIR)/doc/OFL-NotoSansSC.txt $(TOP_DIR)/doc/OFL-NotoSansCJK.txt $(ZIP_DIR)/ML/doc/
 
 ifeq ($(CONFIG_MODULES),y)
     ifneq ($(CONFIG_TCC),y)
@@ -273,6 +289,8 @@ ML_SRC_OBJS_00 = \
     ico.o \
     edmac.o \
     menu.o \
+    language.o \
+    language_file.o \
     debug.o \
     rand.o \
     posix.o \
