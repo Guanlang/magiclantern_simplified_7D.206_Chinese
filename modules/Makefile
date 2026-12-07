@@ -29,10 +29,11 @@ include $(DEPS)
 
 CFLAGS += -march=$(MODULE_ARCH)
 
-# Keep in sync with platform/7D.203/modules.included.
+# Keep in sync with the EOS 7D module lists under platform/.
 ML_MODULES = \
     raw_video/mlv_lite \
     raw_video/mlv_play \
+    raw_video/mlv_rec \
     raw_video/mlv_snd \
     file_man \
     pic_view \

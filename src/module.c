@@ -15,7 +15,7 @@
 #ifndef CONFIG_MODULES_MODEL_SYM
 #error Not defined file name with symbols
 #endif
-#define MAGIC_SYMBOLS                 "ML/MODULES/"CONFIG_MODULES_MODEL_SYM
+#define MAGIC_SYMBOLS                 MODULE_PATH CONFIG_MODULES_MODEL_SYM
 
 /* unloads TCC after linking the modules */
 /* note: this breaks module_exec and ETTR */
@@ -42,6 +42,11 @@ CONFIG_INT("module.show_hidden", module_show_hidden, 0);
 char *module_lockfile = MODULE_PATH"LOADING.LCK";
 
 static struct msg_queue * module_mq = 0;
+#ifdef CONFIG_7D206_FULL_CORE
+volatile struct module_port_state module_port;
+extern int GetMemoryInformation(int *, int *);
+extern int GetSizeOfMaxRegion(int *);
+#endif
 // #define MSG_MODULE_LOAD_ALL 1
 // #define MSG_MODULE_UNLOAD_ALL 2
 #define MSG_MODULE_LOAD_OFFLINE_STRINGS 3 /* argument: module index in high half (FFFF0000) */
@@ -52,7 +57,6 @@ static int module_load_symbols(TCCState *s, char *filename)
     uint32_t size = 0;
     FILE* file = NULL;
     char *buf = NULL;
-    uint32_t count = 0;
     uint32_t pos = 0;
 
     if( FIO_GetFileSize( filename, &size ) != 0 )
@@ -60,6 +64,7 @@ static int module_load_symbols(TCCState *s, char *filename)
         printf("Error loading '%s': File does not exist\n", filename);
         return -1;
     }
+    if (!size || size > 0x7FFFFFFF) return -1;
     buf = fio_malloc(size);
     if(!buf)
     {
@@ -74,59 +79,41 @@ static int module_load_symbols(TCCState *s, char *filename)
         fio_free(buf);
         return -1;
     }
-    FIO_ReadFile(file, buf, size);
+    int read = FIO_ReadFile(file, buf, size);
     FIO_CloseFile(file);
+    if (read != (int)size) { fio_free(buf); return -1; }
 
-    while(pos < size && buf[pos])
+    while (pos < size)
     {
-        char address_buf[16];
+        while (pos < size && (buf[pos] == '\r' || buf[pos] == '\n')) pos++;
+        if (pos == size) break;
+        char address_buf[9];
         char symbol_buf[128];
         uint32_t length = 0;
-        uint32_t address = 0;
-
-        while (pos + length < size &&
-               buf[pos + length] &&
-               buf[pos + length] != ' ' &&
-               length < sizeof(address_buf))
-        {
-            address_buf[length] = buf[pos + length];
-            length++;
+        while (pos < size && isxdigit((unsigned char)buf[pos])) {
+            if (length + 1 >= sizeof(address_buf)) goto invalid;
+            address_buf[length++] = buf[pos++];
         }
-        address_buf[length] = '\000';
-
-        pos += length + 1;
+        address_buf[length] = 0;
+        if (!length || pos == size || (buf[pos] != ' ' && buf[pos] != '\t')) goto invalid;
+        while (pos < size && (buf[pos] == ' ' || buf[pos] == '\t')) pos++;
         length = 0;
-
-        while (pos + length < size &&
-               buf[pos + length] &&
-               buf[pos + length] != '\r' &&
-               buf[pos + length] != '\n' &&
-               length < sizeof(symbol_buf))
-        {
-            symbol_buf[length] = buf[pos + length];
-            length++;
+        while (pos < size && buf[pos] != '\r' && buf[pos] != '\n') {
+            if (length + 1 >= sizeof(symbol_buf) || (unsigned char)buf[pos] <= ' ' ||
+                (unsigned char)buf[pos] > '~') goto invalid;
+            symbol_buf[length++] = buf[pos++];
         }
-        symbol_buf[length] = '\000';
-
-        pos += length + 1;
-        length = 0;
-
-        while (pos + length < size &&
-               buf[pos + length] &&
-              (buf[pos + length] == '\r' ||
-               buf[pos + length] == '\n'))
-        {
-            pos++;
-        }
-        //~ sscanf(address_buf, "%x", &address);
-        address = strtoul(address_buf, NULL, 16);
-
-        tcc_add_symbol(s, symbol_buf, (void*)address);
-        count++;
+        if (!length) goto invalid;
+        symbol_buf[length] = 0;
+        if (tcc_add_symbol(s, symbol_buf, (void*)(uintptr_t)strtoul(address_buf, NULL, 16)) < 0)
+            goto invalid;
     }
     
     fio_free(buf);
     return 0;
+invalid:
+    fio_free(buf);
+    return -1;
 }
 
 // Modules are invisible if they have a .hid file of their name,
@@ -508,7 +495,21 @@ struct TCCState {
 
 #endif
 
-static void _module_load_all(uint32_t list_only)
+#ifdef CONFIG_TCC_UNLOAD
+static int module_relocate(TCCState *state)
+{
+    int size = tcc_relocate(state, NULL);
+    if (size <= 0) return -1;
+    void *buf = malloc(size);
+    if (!buf) return -1;
+    int result = tcc_relocate(state, buf);
+    if (result < 0) free(buf);
+    else module_code = buf;
+    return result;
+}
+#endif
+
+static int _module_load_all(uint32_t list_only)
 {
     TCCState *state = NULL;
     uint32_t module_cnt = 0;
@@ -532,17 +533,18 @@ static void _module_load_all(uint32_t list_only)
     {
         printf("Modules already loaded.\n");
         beep();
-        return;
+        return -1;
     }
 
     /* initialize linker */
     state = tcc_new();
+    if (!state) return -2;
     tcc_set_options(state, "-nostdlib");
     if(module_load_symbols(state, MAGIC_SYMBOLS) < 0)
     {
         NotifyBox(2000, "Missing symbol file: " MAGIC_SYMBOLS );
         tcc_delete(state); console_show();
-        return;
+        return -3;
     }
 
     printf("Scanning modules...\n");
@@ -551,7 +553,7 @@ static void _module_load_all(uint32_t list_only)
     {
         NotifyBox(2000, "Module dir missing" );
         tcc_delete(state); console_show();
-        return;
+        return -4;
     }
 
     do
@@ -655,7 +657,7 @@ static void _module_load_all(uint32_t list_only)
     if(list_only)
     {
         tcc_delete(state);
-        return;
+        return 0;
     }
     
     /* load modules */
@@ -699,7 +701,7 @@ static void _module_load_all(uint32_t list_only)
             {
                 module_list[mod].error = 1;
                 snprintf(module_list[mod].status, sizeof(module_list[mod].status), "FileErr");
-                snprintf(module_list[mod].long_status, sizeof(module_list[mod].long_status), "Load failed: %s, ret 0x%02X");
+                snprintf(module_list[mod].long_status, sizeof(module_list[mod].long_status), "Load failed: %s, ret 0x%02X", module_list[mod].filename, ret);
                 printf("  [E] %s\n", module_list[mod].long_status);
             }
         }
@@ -707,21 +709,11 @@ static void _module_load_all(uint32_t list_only)
 
     printf("Linking..\n");
 #ifdef CONFIG_TCC_UNLOAD
-    int32_t size = tcc_relocate(state, NULL);
-    int32_t reloc_status = -1;
-    
-    if (size > 0)
-    {
-        void* buf = (void*) malloc(size);
-        
-        reloc_status = tcc_relocate(state, buf);
-        module_code = buf;
-    }
-    if(size < 0 || reloc_status < 0)
+    int32_t ret = module_relocate(state);
 #else
     int32_t ret = tcc_relocate(state, TCC_RELOCATE_AUTO);
-    if(ret < 0)
 #endif
+    if (ret < 0)
     {
         printf("  [E] failed to link modules\n");
         for (uint32_t mod = 0; mod < module_cnt; mod++)
@@ -734,13 +726,19 @@ static void _module_load_all(uint32_t list_only)
             }
         }
         tcc_delete(state); console_show();
-        return;
+        return -5;
     }
     
+#ifdef CONFIG_7D206_FULL_CORE
+    if (ml_shutdown_requested) { tcc_delete(state); return -6; }
+#endif
     /* load modules symbols */
     printf("Register modules...\n");
     for (uint32_t mod = 0; mod < module_cnt; mod++)
     {
+#ifdef CONFIG_7D206_FULL_CORE
+        if (ml_shutdown_requested) { tcc_delete(state); return -6; }
+#endif
         if(module_list[mod].valid && module_list[mod].enabled && !module_list[mod].error)
         {
             char module_info_name[32];
@@ -814,6 +812,9 @@ static void _module_load_all(uint32_t list_only)
     printf("Init modules...\n");
     for (uint32_t mod = 0; mod < module_cnt; mod++)
     {
+#ifdef CONFIG_7D206_FULL_CORE
+        if (ml_shutdown_requested) { tcc_delete(state); return -6; }
+#endif
         if(module_list[mod].valid && module_list[mod].enabled && !module_list[mod].error)
         {
             printf("  [i] Init: '%s'\n", module_list[mod].name);
@@ -904,6 +905,7 @@ static void _module_load_all(uint32_t list_only)
     #endif
     
     printf("Modules loaded\n");
+    return 0;
 }
 
 static void _module_unload_all(void)
@@ -943,6 +945,7 @@ void* module_load(char *filename)
     TCCState *state = NULL;
 
     state = tcc_new();
+    if (!state) return NULL;
     tcc_set_options(state, "-nostdlib");
 
     if(module_load_symbols(state, MAGIC_SYMBOLS) < 0)
@@ -1596,6 +1599,35 @@ static MENU_SELECT_FUNC(module_menu_select_empty)
 }
 
 
+#ifdef CONFIG_7D206_FULL_CORE
+static MENU_UPDATE_FUNC(module_port_status)
+{
+    if (module_port.loading)
+    {
+        MENU_SET_VALUE("Loading");
+        return;
+    }
+
+    int result = module_port.result;
+    const char *reason;
+    switch (result)
+    {
+        case -2: reason = "Cannot initialize TinyCC"; break;
+        case -3: reason = "Missing or invalid 7D_206.sym"; break;
+        case -4: reason = "Cannot read module directory"; break;
+        case -5: reason = "Module linking failed"; break;
+        case -6: reason = "Interrupted by shutdown"; break;
+        case -7: reason = "Cannot allocate module queue"; break;
+        case -8: reason = "Module memory check failed"; break;
+        case -9: reason = "Crash marker blocked autoload"; break;
+        case -10: reason = "Cannot write crash marker"; break;
+        default: reason = "Module loading interrupted"; break;
+    }
+    MENU_SET_VALUE("%s", reason);
+    MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Result %d.", result);
+}
+#endif
+
 /* check which modules are loaded and hide others */
 static void module_menu_update()
 {
@@ -1607,7 +1639,7 @@ static void module_menu_update()
         /* only update those which display module information */
         if(entry->update == module_menu_update_entry)
         {
-            ASSERT(i == (int)entry->priv);
+            ASSERT(i == (intptr_t)entry->priv);
             module_entry_t *mod = &module_list[i];
 
             MENU_SET_SHIDDEN(1);
@@ -1624,6 +1656,12 @@ static void module_menu_update()
             }
             i++;
         }
+#ifdef CONFIG_7D206_FULL_CORE
+        else if (entry->update == module_port_status)
+        {
+            MENU_SET_SHIDDEN(!module_port.loading && !module_port.result);
+        }
+#endif
         entry = entry->next;
     }
 
@@ -1965,6 +2003,13 @@ static struct menu_entry module_submenu[] = {
         },
 
 static struct menu_entry module_menu[] = {
+#ifdef CONFIG_7D206_FULL_CORE
+    {
+        .name = "Loader status",
+        .update = module_port_status,
+        .help = "Status of the current module startup.",
+    },
+#endif
     MODULE_ENTRY(0)
     MODULE_ENTRY(1)
     MODULE_ENTRY(2)
@@ -2070,6 +2115,7 @@ static struct menu_entry module_debug_menu[] = {
     },
 };
 
+
 struct config_var * module_get_config_var(const char * name)
 {
     for(int mod = 0; mod < MODULE_COUNT_MAX; mod++)
@@ -2107,6 +2153,14 @@ struct config_var* module_config_var_lookup(int* ptr)
 static void module_init()
 {
     module_mq = (struct msg_queue *) msg_queue_create("module_mq", 10);
+#ifdef CONFIG_7D206_FULL_CORE
+    module_port.loading = !!module_mq;
+    if (!module_mq)
+    {
+        module_port.result = -7;
+        module_port.done = 1;
+    }
+#endif
     menu_add("Modules", module_menu, COUNT(module_menu));
     menu_add("Debug", module_debug_menu, COUNT(module_debug_menu));
     module_menu_update();
@@ -2165,6 +2219,22 @@ static void module_unload_offline_strings(int mod_number)
 
 static void module_load_task(void* unused) 
 {
+#ifdef CONFIG_7D206_FULL_CORE
+    extern int ml_started;
+    if (!module_mq) return;
+    while (!ml_started && !ml_shutdown_requested) msleep(100);
+    if (ml_shutdown_requested) return;
+    /* Linking needs a large contiguous block; refuse early instead. */
+    int total, free_bytes, largest;
+    if (GetMemoryInformation(&total, &free_bytes) || GetSizeOfMaxRegion(&largest) ||
+        free_bytes < 1024*1024 || largest < 512*1024) {
+        module_port.result = -8;
+        module_port.loading = 0;
+        module_port.done = 1;
+        module_menu_update();
+        return;
+    }
+#endif
     char *lockstr = "If you can read this, ML crashed last time. To save from faulty modules, autoload gets disabled.";
 
     if(!module_autoload_disabled)
@@ -2175,28 +2245,49 @@ static void module_load_task(void* unused)
             /* uh, it seems the camera didnt shut down cleanly, skip module loading this time */
             msleep(1000);
             NotifyBox(10000, "Camera was not shut down cleanly.\r\nSkipping module loading." );
+#ifdef CONFIG_7D206_FULL_CORE
+            module_port.result = -9;
+#endif
         }
         else
         {
+#ifdef CONFIG_7D206_FULL_CORE
+            int lock_ok = 0;
+#endif
             FILE *handle = FIO_CreateFile(module_lockfile);
             if (handle)
             {
+#ifdef CONFIG_7D206_FULL_CORE
+                lock_ok = FIO_WriteFile(handle, lockstr, strlen(lockstr)) == (int)strlen(lockstr);
+#else
                 FIO_WriteFile(handle, lockstr, strlen(lockstr));
+#endif
                 FIO_CloseFile(handle);
             }
             
             /* now load modules */
+#ifdef CONFIG_7D206_FULL_CORE
+            module_port.result = lock_ok ? _module_load_all(0) : -10;
+#else
             _module_load_all(0);
-            module_menu_update();
+#endif
         }
     }
     else
     {
         /* only list modules */
+#ifdef CONFIG_7D206_FULL_CORE
+        module_port.result = _module_load_all(1);
+#else
         _module_load_all(1);
-        module_menu_update();
+#endif
     }
 
+#ifdef CONFIG_7D206_FULL_CORE
+    module_port.loading = 0;
+    module_port.done = 1;
+#endif
+    module_menu_update();
     /* main loop, also wait until clean shutdown */
     TASK_LOOP
     {
