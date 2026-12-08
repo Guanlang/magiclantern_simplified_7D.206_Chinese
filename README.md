@@ -1,7 +1,57 @@
 # EOS 7D · Magic Lantern 2.0.6 简体中文版
 
-适用于 **Canon EOS 7D，固件版本 2.0.6**。首次启动默认使用简体中文，覆盖主菜单、常用选项、帮助、模块介绍和 7D 专用的 RAW 1:1 裁切提示。在「设置 → 语言」按 `SET` 可即时切换英文和简体中文。语言资源缺失或损坏时会保留可用语言，首次启动时回退为英文。未收录的运行时文字会显示原文。
-
-验证了交叉编译、ZIP 结构以及 ARM 上的中文资源加载。中文版本的实际机身启动和拍摄功能仍待验证。
+适用于 **Canon EOS 7D，固件版本 2.0.6**。首次启动默认使用简体中文，覆盖主菜单、常用选项、帮助、模块介绍。在「设置 → 语言」按 `SET` 可即时切换英文和简体中文。
 
 
+## 使用步骤
+1.需要先用 MLinstall 准备 CF 卡---[MLinstall 项目](https://github.com/petabyt/mlinstall),这一步可以通过读卡器将CF卡插入电脑来进行.  
+2.同样的,相机也需要用 MLinstall开启启动标志.
+3.将压缩包[magiclantern-7D.206-zh-CN--test.zip](magiclantern-7D.206-zh-CN--test.zip)解压到 CF 卡根目录。  
+4.将 CF 卡插入相机，开机后按 **删除** 键进入魔灯界面.
+
+## 项目结构
+
+```text
+仓库根目录/
+├── magiclantern-7D.206-zh-CN--test.zip  # 用于 CF 卡启动的测试包
+└── source/
+    ├── src/                            # Magic Lantern 核心、菜单与语言加载
+    ├── include/                        # 公共头文件
+    ├── platform/
+    │   ├── 7D.206/                     # 2.0.6 的机身配置、Makefile 和模块清单
+    │   ├── 7D.203/                     # 2.0.3 平台，部分头文件由 2.0.6 复用
+    │   └── 7D_MASTER.203/              # 2.0.3 的主 DIGIC 代码
+    ├── modules/                        # RAW 录像、裁切等可选模块
+    ├── scripts/                        # 相机端 Lua 脚本
+    ├── data/
+    │   ├── localization/
+    │   │   ├── zh_cn.json              # 基础简体中文词库
+    │   │   └── 7d206.json              # 7D 2.0.6 的补译和用词修订
+    │   ├── lang/                       # 机内语言资源清单
+    │   └── fonts/                      # 机内字体，含中文字库 zh_cn.bfn
+    ├── Makefile.globals                # 平台和模块共用的构建设置
+    ├── build_tools/                    # 构建时使用的工具
+    ├── tools/localization/             # 生成词库、补充字形和校验 ZIP
+    ├── installer/7D.203/               # 2.0.3 的安装器源码
+    ├── developer_guide/                # 开发指南
+    └── doc/                            # 代码风格、配置和随包说明
+```
+
+
+
+## 致谢
+ 1.[Canon EOS 7D (firmware 2.0.6)](https://github.com/ssh-den/magiclantern_simplified_7d/tree/6ada3b49a5c4a0d01a1850771d4579b8ea4d9580)  
+ 2.[Magic Lantern](https://github.com/reticulatedpines/magiclantern_simplified)
+
+ 这是面向 Canon EOS 7D 固件 2.0.6 的实验性移植。请自行评估运行风险。
+ ## 已进行的实机验证
+
+- 相机引导、ML 菜单、保存和读取设置。
+- 佳能 H.264 视频、间隔拍摄和峰值对焦。
+- selftest 的「Stubs API test」，下列两项差异之外的检查全部通过。
+- bench 内存基准测试，保持缓存锁定。
+- mlv_rec 在 x1 和通过 crop_rec 启用「RAW 1:1（佳能 x5）」时的录制。
+- dual_iso 静态照片。
+- file_man、arkanoid。
+
+以下模块可以构建，实机功能还待验证。`mlv_lite`、`mlv_snd`、`mlv_play`、`silent`、`pic_view`、`img_name`、`deflick`、`ettr`、`autoexpo`、`adv_int`、`dot_tune`、`edmac`、`lua`。
