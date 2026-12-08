@@ -2,6 +2,7 @@
 
 适用于 **Canon EOS 7D，固件版本 2.0.6**。首次启动默认使用简体中文，覆盖主菜单、常用选项、帮助、模块介绍。在「设置 → 语言」按 `SET` 可即时切换英文和简体中文。
 
+<<<<<<< HEAD
 
 ## 使用步骤
 1.需要先用 MLinstall 准备 CF 卡---[MLinstall 项目](https://github.com/petabyt/mlinstall),这一步可以通过读卡器将CF卡插入电脑来进行.  
@@ -55,3 +56,7 @@
 - file_man、arkanoid。
 
 以下模块可以构建，实机功能还待验证。`mlv_lite`、`mlv_snd`、`mlv_play`、`silent`、`pic_view`、`img_name`、`deflick`、`ettr`、`autoexpo`、`adv_int`、`dot_tune`、`edmac`、`lua`。
+=======
+##目前请勿使用，未经全面实机测试
+##目前请勿使用，未经全面实机测试
+>>>>>>> b3b34b8d10071dc04c363e40a300d7cb0e2375c2
