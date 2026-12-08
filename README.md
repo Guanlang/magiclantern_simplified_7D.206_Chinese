@@ -1,12 +1,11 @@
 # EOS 7D · Magic Lantern 2.0.6 简体中文版
 
-适用于 **Canon EOS 7D，固件版本 2.0.6**。首次启动默认使用简体中文，覆盖主菜单、常用选项、帮助、模块介绍。在「设置 → 语言」按 `SET` 可即时切换英文和简体中文。
-
-<<<<<<< HEAD
+适用于 **Canon EOS 7D，固件版本 2.0.6**。首次启动默认使用简体中文，覆盖主菜单、常用选项、帮助、模块介绍。在「设置 → 语言」按 `SET` 可即时切换英文和简体中文。  
+ 这是面向 Canon EOS 7D 固件 2.0.6 的实验性移植。请自行评估运行风险。
 
 ## 使用步骤
 1.需要先用 MLinstall 准备 CF 卡---[MLinstall 项目](https://github.com/petabyt/mlinstall),这一步可以通过读卡器将CF卡插入电脑来进行.  
-2.同样的,相机也需要用 MLinstall开启启动标志.
+2.同样的,相机也需要用 MLinstall开启启动标志.  
 3.将压缩包[magiclantern-7D.206-zh-CN--test.zip](magiclantern-7D.206-zh-CN--test.zip)解压到 CF 卡根目录。  
 4.将 CF 卡插入相机，开机后按 **删除** 键进入魔灯界面.
 
@@ -44,8 +43,8 @@
  1.[Canon EOS 7D (firmware 2.0.6)](https://github.com/ssh-den/magiclantern_simplified_7d/tree/6ada3b49a5c4a0d01a1850771d4579b8ea4d9580)  
  2.[Magic Lantern](https://github.com/reticulatedpines/magiclantern_simplified)
 
- 这是面向 Canon EOS 7D 固件 2.0.6 的实验性移植。请自行评估运行风险。
- ## 已进行的实机验证
+
+## 已进行的实机验证
 
 - 相机引导、ML 菜单、保存和读取设置。
 - 佳能 H.264 视频、间隔拍摄和峰值对焦。
@@ -54,9 +53,9 @@
 - mlv_rec 在 x1 和通过 crop_rec 启用「RAW 1:1（佳能 x5）」时的录制。
 - dual_iso 静态照片。
 - file_man、arkanoid。
-
-以下模块可以构建，实机功能还待验证。`mlv_lite`、`mlv_snd`、`mlv_play`、`silent`、`pic_view`、`img_name`、`deflick`、`ettr`、`autoexpo`、`adv_int`、`dot_tune`、`edmac`、`lua`。
+----
+    以下模块可以构建，实机功能还待验证。`mlv_lite`、`mlv_snd`、`mlv_play`、`silent`、`pic_view`、`img_name`、`deflick`、`ettr`、`autoexpo`、`adv_int`、`dot_tune`、`edmac`、`lua`。
 =======
 ##目前请勿使用，未经全面实机测试
 ##目前请勿使用，未经全面实机测试
->>>>>>> b3b34b8d10071dc04c363e40a300d7cb0e2375c2
+
