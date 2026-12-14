@@ -38,6 +38,7 @@
 #include "raw.h"
 #include "shoot.h"
 #include "focus.h"
+#include "focus-peaking.h"
 #include "lvinfo.h"
 #include "powersave.h"
 
@@ -305,8 +306,9 @@ int nondigic_zoom_overlay_enabled()
 
 static CONFIG_INT( "focus.peaking", focus_peaking, 0);
 //~ static CONFIG_INT( "focus.peaking.method", focus_peaking_method, 1);
-static CONFIG_INT( "focus.peaking.filter.edges", focus_peaking_filter_edges, 0); // prefer texture details rather than strong edges
-static CONFIG_INT( "focus.peaking.thr", focus_peaking_pthr, 5); // 1%
+static CONFIG_INT("focus.peaking.filter.edges", focus_peaking_filter_edges, 0);
+static CONFIG_INT("focus.peaking.thr", focus_peaking_pthr, 5); // 0.5%
+static CONFIG_INT("focus.peaking.stable", focus_peaking_stable, 0);
 static CONFIG_INT( "focus.peaking.color", focus_peaking_color, 7); // R,G,B,C,M,Y,cc1,cc2
 CONFIG_INT( "focus.peaking.grayscale", focus_peaking_grayscale, 0); // R,G,B,C,M,Y,cc1,cc2
 
@@ -1127,31 +1129,6 @@ static inline int zebra_color_word_row(int c, int y)
 static int* dirty_pixels = 0;
 static uint32_t* dirty_pixel_values = 0;
 static int dirty_pixels_num = 0;
-//~ static unsigned int* bm_hd_r_cache = 0;
-static uint16_t bm_lv_x_cache[BMP_W_PLUS - BMP_W_MINUS];
-
-static void zebra_update_lut()
-{
-    static int prev_bm2lv_sx = 0;
-    int rebuild = 0;
-
-    if(unlikely(prev_bm2lv_sx != bm2lv.sx))
-    {
-        prev_bm2lv_sx = bm2lv.sx;
-        rebuild = 1;
-    }
-    
-    if(unlikely(rebuild))
-    {
-        int xStart = os.x0 + 8;
-        int xEnd = os.x_max - 8;
-
-        for (int x = xStart; x < xEnd; x += 1)
-        {
-            bm_lv_x_cache[x - BMP_W_MINUS] = BM2LV_X(x) * 2 + 1;
-        }        
-    }
-}
 
 #endif
 
@@ -1778,9 +1755,18 @@ draw_zebra_and_focus( int Z, int F )
         yEnd   = anamorphic_squeeze_bmp_y(yEnd);
         #endif
 
-        const uint8_t* p8; // that's a moving pointer
-        
-        zebra_update_lut();
+        /* Skip an invalid or changing display area. Both filters read one
+         * luma sample on either side of the center, in both directions. */
+        if (unlikely(xEnd <= xStart || yEnd <= yStart ||
+                     xStart < BMP_W_MINUS || xEnd >= BMP_W_PLUS ||
+                     yStart < BMP_H_MINUS || yEnd >= BMP_H_PLUS ||
+                     BM2LV_X(xStart) < 1 || BM2LV_Y(yStart) < 1 ||
+                     BM2LV_X(xEnd - 1) >= vram_lv.width - 1 ||
+                     BM2LV_Y(yEnd - 1) >= vram_lv.height - 1))
+            return 0;
+
+        /* BM2LV_X uses the full-width LUT maintained by vram.c. */
+        const uint8_t* p8;
 
         /** simple Laplacian filter
          *     -1
@@ -1796,37 +1782,57 @@ draw_zebra_and_focus( int Z, int F )
         int n_total = 0;
         if (lv) // fast, realtime
         {
-            n_total = ((yEnd - yStart) * (xEnd - xStart)) / 6;
-            for(int y = yStart; y < yEnd; y += 3)
+            /* Keep LiveView stabilization independent of playback scans. */
+            static struct peaking_state stable = { 50, 0 };
+            const int filter = focus_peaking_stable;
+            const int cutoff = filter ? stable.threshold : thr;
+            /* calc_peak doubles the response in the two detail modes. */
+            const int contrast = focus_peaking_filter_edges
+                               ? (cutoff + 7) / 8 : (cutoff + 3) / 4;
+            int stronger = 0;
+            n_total = ((yEnd - yStart + 2) / 3) * ((xEnd - xStart + 1) / 2);
+            for (int y = yStart; y < yEnd; y += 3)
             {
-                uint32_t row = vram + BM2LV_R(y);
+                uint32_t row = vram + BM2LV_R(y) + 1;
                 
                 for (int x = xStart; x < xEnd; x += 2)
                 {
-                    p8 = (uint8_t *)(row + bm_lv_x_cache[x - BMP_W_MINUS]);
-                     
+                    p8 = (uint8_t *)(row + BM2LV_X(x) * 2);
                     int e = peak_d2xy(p8);
-                    
-                    /* executed for 1% of pixels */
-                    if (unlikely(e >= thr))
+                    if (unlikely(e >= cutoff))
                     {
                         n_over++;
-                        if (unlikely(dirty_pixels_num >= MAX_DIRTY_PIXELS)) break; // threshold too low, abort
-                        focus_found_pixel(x, y, e, thr, bvram);
+                        if (unlikely(dirty_pixels_num >= MAX_DIRTY_PIXELS))
+                            break;
+                        if (filter)
+                        {
+                            stronger += e > cutoff;
+                            /* Bound the extra work after a scene change. */
+                            if (unlikely(n_over > MAX_DIRTY_PIXELS))
+                                break;
+                            if (!peaking_has_detail(p8, vram_lv.pitch,
+                                                    contrast))
+                                continue;
+                        }
+                        focus_found_pixel(x, y, e, cutoff, bvram);
                     }
                 }
+                if (filter && n_over >= MAX_DIRTY_PIXELS) break;
             }
+            if (filter)
+                return peaking_update(&stable, n_total, n_over, stronger,
+                                      COERCE(focus_peaking_pthr, 1, 50));
         }
         else // playback - can be slower and more accurate
         {
             n_total = ((yEnd - yStart) * (xEnd - xStart));
             for(int y = yStart; y < yEnd; y ++)
             {
-                uint32_t row = vram + BM2LV_R(y);
+                uint32_t row = vram + BM2LV_R(y) + 1;
                 
                 for (int x = xStart; x < xEnd; x ++)
                 {
-                    p8 = (uint8_t *)(row + bm_lv_x_cache[x - BMP_W_MINUS]);
+                    p8 = (uint8_t *)(row + BM2LV_X(x) * 2);
                     int e = peak_d2xy(p8);
                     
                     /* executed for 1% of pixels */
@@ -2007,25 +2013,32 @@ static MENU_UPDATE_FUNC(focus_peaking_display)
     unsigned f = MENU_CURRENT_VALUE;
     if (f)
         MENU_SET_VALUE(
-            "ON,%d.%d,%s%s",
-            focus_peaking_pthr / 10, focus_peaking_pthr % 10, 
+            "ON,%d.%d%%,%s%s",
+            focus_peaking_pthr / 10, focus_peaking_pthr % 10,
             focus_peaking_color == 0 ? "R" :
             focus_peaking_color == 1 ? "G" :
             focus_peaking_color == 2 ? "B" :
             focus_peaking_color == 3 ? "C" :
             focus_peaking_color == 4 ? "M" :
             focus_peaking_color == 5 ? "Y" :
-            focus_peaking_color == 6 ? "global" :
-            focus_peaking_color == 7 ? "local" : "err",
-            focus_peaking_grayscale ? ",Gray" : ""
+            focus_peaking_color == 6 ? menu_translate("global") :
+            focus_peaking_color == 7 ? menu_translate("local") : "err",
+            focus_peaking_grayscale ? menu_translate(",Gray") : ""
         );
+    #ifdef FEATURE_FALSE_COLOR
+    if (f && falsecolor_draw)
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING,
+                         "Turn off False color to see focus peaking.");
+    #endif
+    #ifdef FEATURE_MAGIC_ZOOM
+    if (f && zoom_overlay_enabled)
+        MENU_SET_HELP("Peaking pauses while the Magic Zoom box is visible.");
+    #endif
 }
 
 static void focus_peaking_adjust_thr(void* priv, int delta)
 {
-    focus_peaking_pthr = (int)focus_peaking_pthr + (focus_peaking_pthr < 10 ? 1 : 5) * delta;
-    if ((int)focus_peaking_pthr > 50) focus_peaking_pthr = 1;
-    if ((int)focus_peaking_pthr <= 0) focus_peaking_pthr = 50;
+    focus_peaking_pthr = peaking_density_click(focus_peaking_pthr, delta);
 }
 #endif
 
@@ -2818,10 +2831,19 @@ struct menu_entry zebra_menus[] = {
                 .name = "Threshold", 
                 .priv = &focus_peaking_pthr,
                 .select = focus_peaking_adjust_thr,
+                .min    = 1,
                 .max    = 50,
                 .icon_type = IT_PERCENT_LOG,
                 .unit = UNIT_PERCENT_x10,
-                .help = "How many pixels are considered in focus (percentage).",
+                .help = "Target dot density. Higher values mark more edges.",
+            },
+            {
+                .name = "Stable dots",
+                .priv = &focus_peaking_stable,
+                .max = 1,
+                .depends_on = DEP_LIVEVIEW,
+                .help = "Reduce flicker and isolated dots in LiveView.",
+                .help2 = "Some fine details may disappear.",
             },
             {
                 .name = "Color", 
@@ -4009,6 +4031,9 @@ int is_focus_peaking_enabled()
         focus_peaking &&
         (lv || (QR_MODE && ZEBRAS_IN_QUICKREVIEW))
         && get_global_draw()
+        #ifdef FEATURE_FALSE_COLOR
+        && !falsecolor_draw
+        #endif
         && !should_draw_zoom_overlay()
     ;
 #else
