@@ -9,6 +9,8 @@
 3.将压缩包[magiclantern-7D.206-zh-CN--test.zip](magiclantern-7D.206-zh-CN--test.zip)解压到 CF 卡根目录。  
 4.将 CF 卡插入相机，开机后按 **删除** 键进入魔灯界面.
 
+
+
 ## 项目结构
 
 ```text
@@ -56,6 +58,5 @@
 ----
     以下模块可以构建，实机功能还待验证。`mlv_lite`、`mlv_snd`、`mlv_play`、`silent`、`pic_view`、`img_name`、`deflick`、`ettr`、`autoexpo`、`adv_int`、`dot_tune`、`edmac`、`lua`。
 =======
-##目前请勿使用，未经全面实机测试
-##目前请勿使用，未经全面实机测试
+
 
