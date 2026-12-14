@@ -268,6 +268,14 @@
       "translation": "开启（快速放大）"
     },
     {
+      "source": "ON,%d.%d%%,%s%s",
+      "translation": "开，%d.%d%%，%s%s"
+    },
+    {
+      "source": "Peaking pauses while the Magic Zoom box is visible.",
+      "translation": "魔术放大框显示时，峰值标记暂停。"
+    },
+    {
       "source": "Pressing shutter button.",
       "translation": "按下快门按钮。"
     },
@@ -312,6 +320,10 @@
       "translation": "存储卡剩余时长"
     },
     {
+      "source": "Reduce flicker and isolated dots in LiveView.",
+      "translation": "减少实时取景中的闪烁和零散标记。"
+    },
+    {
       "source": "Result %d.",
       "translation": "结果 %d。"
     },
@@ -332,8 +344,16 @@
       "translation": "按一次放大至 100%"
     },
     {
+      "source": "Some fine details may disappear.",
+      "translation": "部分微小细节可能不显示。"
+    },
+    {
       "source": "Span video file over SD + CF cards.",
       "translation": "将视频文件跨 SD 卡和 CF 卡录制。"
+    },
+    {
+      "source": "Stable dots",
+      "translation": "稳定标记"
     },
     {
       "source": "Status of the current module startup.",
@@ -348,6 +368,10 @@
       "translation": "交换 U/V：对调红色和蓝色分量。"
     },
     {
+      "source": "Target dot density. Higher values mark more edges.",
+      "translation": "标记的目标比例。数值越高，标记越多。"
+    },
+    {
       "source": "This alters the 1080p and 720p video modes, transforming them\ninto 3x (1:1) crop modes, by tweaking the sensor registers.\n\nAll other behaviors are the same as with Canon's 1080p/720p\nimplementation: resolution, H.264, RAW, audio, HDMI, preview,\noverlays and so on.\n\n\n",
       "translation": "在受支持的机型上调整传感器寄存器，将 1080p 和 720p 视频模式改为 3 倍（1:1）裁切。分辨率、H.264、RAW、音频、HDMI、预览和叠加显示等沿用佳能对应模式。\n\nEOS 7D 2.0.6 使用单独的佳能 5 倍 RAW 1:1 预设，详情见模块帮助。\n"
     },
@@ -358,6 +382,10 @@
     {
       "source": "Try different options for the best performance.",
       "translation": "试用不同选项以寻找最佳性能。"
+    },
+    {
+      "source": "Turn off False color to see focus peaking.",
+      "translation": "请关闭伪色曝光以显示峰值对焦。"
     },
     {
       "source": "Use Movie LiveView without Canon movie crop.",
