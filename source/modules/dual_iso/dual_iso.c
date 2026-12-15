@@ -14,7 +14,7 @@
  * Requires a camera with two separate analog amplifiers that can be configured separately.
  * At the time of writing, the only two cameras known to have this are 5D Mark III and 7D.
  * 
- * Works for both raw photos (CR2 - postprocess with cr2hdr) and raw videos (raw2dng).
+ * The 7D supports full-size RAW stills only. Process CR2 with cr2hdr.
  * 
  * After postprocessing, you get a DNG that looks like an ISO 100 shot,
  * with much cleaner shadows (you can boost the exposure in post at +6EV without getting a lot of noise)
@@ -67,7 +67,8 @@
 #include <lens.h>
 #include <math.h>
 #include <fileprefix.h>
-#include <raw.h>
+#include <lvinfo.h>
+#include "dual_iso_photo.h"
 #include <patch.h>
 #include "../raw_video/mlv_rec/mlv.h"
 #include "../raw_video/mlv_rec/mlv_rec_interface.h"
@@ -76,6 +77,7 @@ static CONFIG_INT("dual_iso.hdr", dual_iso_hdr, 0);
 static CONFIG_INT("dual_iso.iso", dual_iso_alternate_iso, 3);
 static CONFIG_INT("dual_iso.alt", dual_iso_every_other, 0);
 static CONFIG_INT("dual_iso.prefix", dual_iso_file_prefix, 0);
+static CONFIG_INT("dual_iso.jpg", dual_iso_protect_jpeg, 1);
 
 extern WEAK_FUNC(ret_0) int raw_lv_is_enabled();
 extern WEAK_FUNC(ret_0) int get_dxo_dynamic_range();
@@ -90,6 +92,7 @@ extern WEAK_FUNC(ret_0) void mlv_set_type(mlv_hdr_t *, char *);
 int dual_iso_set_enabled(bool enabled);
 int dual_iso_is_enabled();
 int dual_iso_is_active();
+int dual_iso_get_alternate_iso();
 
 /* camera-specific constants */
 
@@ -174,44 +177,16 @@ static uint32_t CMOS_EXPECTED_FLAG = 0; // bit field, used for sanity check agai
 #define CTX_SHOOT_TASK 0
 #define CTX_SET_RECOVERY_ISO 1
 
-// Returns a small integer between 0 and max allowed by
-// ADTG control value array length, which represents
-// full stops of ISO.  0: 100, 1: 200, 2: 400, etc.
-static int get_alternate_iso_index()
+static int primary_iso(void)
 {
-    // CHOICES("-6 EV", "-5 EV", "-4 EV", "-3 EV", "-2 EV", "-1 EV",
-    //         "+1 EV", "+2 EV", "+3 EV", "+4 EV", "+5 EV", "+6 EV",
-    //         "100", "200", "400", "800", "1600", "3200", "6400")
-    //
-    // The menu struct maps these to between -12 and 6, inclusive,
-    // and dual_iso_alternate_iso should be set to one of those values.
-    // Therefore, positive values are absolute ISO, else relative to
-    // the ISO Canon thinks it's using.
+    return lens_info.raw_iso ? lens_info.iso_analog_raw / 8 * 8 : 0;
+}
 
+static int get_alternate_iso_index(void)
+{
     int max_index = MAX(FRAME_CMOS_ISO_COUNT, PHOTO_CMOS_ISO_COUNT) - 1;
-    
-    /* absolute mode */
-    if (dual_iso_alternate_iso >= 0)
-        return COERCE(dual_iso_alternate_iso, 0, max_index);
-    
-    /* relative mode */
-
-    /* auto ISO? idk, fall back to 100 */
-    if (lens_info.raw_iso == 0)
-        return 0;
-    
-    // map -12:-7 -> -6:-1, -6:-1 -> 1:6,
-    // that is, to number of stops different from base ISO
-    int delta = dual_iso_alternate_iso < -6 ? dual_iso_alternate_iso + 6 : dual_iso_alternate_iso + 7;
-
-    // SJE FIXME stop using these magic numbers that aren't explained at all.
-    // Many refs to 72 and 8 in this code.  What's going on here is that Canon uses
-    // a value in the "lens" struct that is mapped to an ISO value.  72 means ISO 100.
-    // Full ISO stops are separated by 8.  E.g. ISO 200 is mapped to 80.
-    // Why is this held in something we call lens_info?  Unknown.
-    // Anyway, see lens.h for "codes_iso" and "values_iso", which store the mapping.
-    int canon_iso_index = (lens_info.iso_analog_raw - 72) / 8;
-    return COERCE(canon_iso_index + delta, 0, max_index);
+    int index = dual_iso_requested_index(dual_iso_alternate_iso, primary_iso());
+    return COERCE(index, 0, max_index);
 }
 
 int dual_iso_calc_dr_improvement(int iso1, int iso2)
@@ -230,11 +205,11 @@ int dual_iso_calc_dr_improvement(int iso1, int iso2)
 
 int dual_iso_get_dr_improvement()
 {
-    if (!dual_iso_is_active())
+    int iso1 = dual_iso_get_alternate_iso();
+    int iso2 = primary_iso();
+    if (!iso1 || !iso2)
         return 0;
-    
-    int iso1 = 72 + get_alternate_iso_index() * 8;
-    int iso2 = lens_info.iso_analog_raw/8*8;
+
     return dual_iso_calc_dr_improvement(iso1, iso2);
 }
 
@@ -440,7 +415,8 @@ end:
 //
 // We don't patch all items in the array.  We only patch full stops,
 // and some cams (at least 200D), store 1/3 stops.
-static int dual_iso_enable(uint32_t start_addr, int size, int count, uint32_t* backup)
+static int dual_iso_enable(uint32_t start_addr, int size, int count,
+                           uint32_t *backup, int recovery_index)
 {
         /* for 7D */
         int start_addr_0 = start_addr;
@@ -543,15 +519,14 @@ static int dual_iso_enable(uint32_t start_addr, int size, int count, uint32_t* b
 
         // patch the stored ISO table to use our dual-iso values
         uint32_t patch_value;
-        uint32_t cmos_bits;
+        /* Use the same recovery gain for the entire table. */
+        uint32_t cmos_bits = backup[COERCE(recovery_index, 0, count - 1)]
+                           & cmos_bits_mask;
+        if (is_5d2)
+            cmos_bits |= 1 << (CMOS_FLAG_BITS + CMOS_ISO_BITS + CMOS_ISO_BITS);
+
         for (int i = 0; i < count; i++)
         {
-            // get the CMOS bits from our target ISO
-            cmos_bits = backup[COERCE(get_alternate_iso_index(), 0, count-1)] & cmos_bits_mask;
-
-            if (is_5d2) // enable the dual ISO flag
-                cmos_bits |= 1 << (CMOS_FLAG_BITS + CMOS_ISO_BITS + CMOS_ISO_BITS);
-
             // keep the bits that aren't CMOS bits
             patch_value = backup[i] & (~cmos_bits_mask);
 
@@ -635,6 +610,17 @@ static struct semaphore *dual_iso_sem = NULL;
 /* Refresh the parameters whenever you change something from menu */
 static int enabled_lv = 0;
 static int enabled_ph = 0;
+static int applied_photo_index = -1;
+static int photo_error = 0;
+static volatile int photo_updating = 0;
+
+static enum dual_iso_photo_plan photo_plan_7d(int quality, int primary,
+                                             int recovery, int file_number)
+{
+    return dual_iso_plan_7d(dual_iso_hdr, dual_iso_full_raw(quality, PICQ_RAW),
+        dual_iso_protect_jpeg && dual_iso_has_jpeg(quality), primary,
+        recovery, dual_iso_every_other, file_number);
+}
 
 /* thread safe */
 static unsigned int dual_iso_refresh(unsigned int ctx)
@@ -658,17 +644,34 @@ static unsigned int dual_iso_refresh(unsigned int ctx)
     int mv = is_movie_mode() ? 1 : 0;
     int lvi = lv ? 1 : 0;
     int raw_mv = mv && lv && raw_lv_is_enabled();
-    int raw_ph = (pic_quality & 0xFE00FF) == (PICQ_RAW & 0xFE00FF);
+    int quality = pic_quality;
+    int raw_ph = dual_iso_full_raw(quality, PICQ_RAW);
+    int file_number = get_shooting_card()->file_number;
+    int primary = primary_iso();
+    int recovery = dual_iso_alternate_iso;
+    int index = COERCE(dual_iso_requested_index(recovery, primary),
+                       0, (int)PHOTO_CMOS_ISO_COUNT - 1);
+    int want_photo = dual_iso_hdr && raw_ph &&
+                     (!dual_iso_every_other || (file_number & 1));
+    if (is_7d)
+        want_photo = photo_plan_7d(quality, primary, recovery, file_number)
+                  == PHOTO_DUAL;
     
-    if (FRAME_CMOS_ISO_COUNT > COUNT(backup_ph)) goto end;
-    if (PHOTO_CMOS_ISO_COUNT > COUNT(backup_lv)) goto end;
+    if (FRAME_CMOS_ISO_COUNT > COUNT(backup_lv)) goto end;
+    if (PHOTO_CMOS_ISO_COUNT > COUNT(backup_ph)) goto end;
     
     static int prev_sig = 0;
-    int sig = dual_iso_alternate_iso + (lvi << 16) + (raw_mv << 17) + (raw_ph << 18)
+    int sig = recovery + (lvi << 16) + (raw_mv << 17) + (raw_ph << 18)
             + (dual_iso_hdr << 24) + (dual_iso_every_other << 25) + (dual_iso_file_prefix << 26)
-            + get_shooting_card()->file_number * dual_iso_every_other + lens_info.raw_iso * 1234;
+            + file_number * dual_iso_every_other + lens_info.raw_iso * 1234;
+    /* RAW and RAW+JPEG share raw_ph. Track the actual request too so
+     * switching either quality or JPEG protection also resets errors. */
+    if (is_7d && want_photo) sig += 1 << 20;
     int setting_changed = (sig != prev_sig);
     prev_sig = sig;
+    if (is_7d && enabled_ph && (!want_photo || index != applied_photo_index))
+        setting_changed = 1;
+    if (setting_changed) photo_error = 0;
     
     if (enabled_lv && setting_changed)
     {
@@ -678,22 +681,32 @@ static unsigned int dual_iso_refresh(unsigned int ctx)
     
     if (enabled_ph && setting_changed)
     {
+        photo_updating = 1;
         dual_iso_disable(PHOTO_CMOS_ISO_START, PHOTO_CMOS_ISO_SIZE, PHOTO_CMOS_ISO_COUNT, backup_ph);
         enabled_ph = 0;
     }
 
-    if (!bulk_failed && dual_iso_hdr && raw_ph && !enabled_ph && PHOTO_CMOS_ISO_START
-        && ((get_shooting_card()->file_number % 2) || !dual_iso_every_other))
+    if (!bulk_failed && want_photo && !enabled_ph && PHOTO_CMOS_ISO_START
+        && !(is_7d && photo_error))
     {
-        enabled_ph = 1;
-        int err = dual_iso_enable(PHOTO_CMOS_ISO_START, PHOTO_CMOS_ISO_SIZE, PHOTO_CMOS_ISO_COUNT, backup_ph);
-        if (err) { NotifyBox(10000, "ISOless PH err(%d)", err); enabled_ph = 0; }
+        photo_updating = 1;
+        photo_error = dual_iso_enable(PHOTO_CMOS_ISO_START, PHOTO_CMOS_ISO_SIZE,
+                                      PHOTO_CMOS_ISO_COUNT, backup_ph, index);
+        if (photo_error)
+            NotifyBox(10000, "ISOless PH err(%d)", photo_error);
+        else
+        {
+            applied_photo_index = index;
+            enabled_ph = 1;
+        }
     }
+    photo_updating = 0;
     
     if (dual_iso_hdr && raw_mv && !enabled_lv && FRAME_CMOS_ISO_START)
     {
         enabled_lv = 1;
-        int err = dual_iso_enable(FRAME_CMOS_ISO_START, FRAME_CMOS_ISO_SIZE, FRAME_CMOS_ISO_COUNT, backup_lv);
+        int err = dual_iso_enable(FRAME_CMOS_ISO_START, FRAME_CMOS_ISO_SIZE,
+            FRAME_CMOS_ISO_COUNT, backup_lv, get_alternate_iso_index());
         if (err) { NotifyBox(10000, "ISOless LV err(%d)", err); enabled_lv = 0; }
     }
 
@@ -704,8 +717,8 @@ static unsigned int dual_iso_refresh(unsigned int ctx)
          * so it will mis-label the pics */
         int file_prefix_needs_delay = (ctx == CTX_SHOOT_TASK && lens_info.job_state);
 
-        int iso1 = 72 + get_alternate_iso_index() * 8;
-        int iso2 = lens_info.iso_analog_raw/8*8;
+        int iso1 = 72 + applied_photo_index * 8;
+        int iso2 = primary;
 
         static int prefix_key = 0;
         if (dual_iso_file_prefix && enabled_ph && iso1 != iso2)
@@ -757,7 +770,10 @@ int dual_iso_get_alternate_iso()
 {
     if (!dual_iso_is_active())
         return 0;
-    
+
+    if (is_7d)
+        return 72 + applied_photo_index * 8;
+
     return 72 + get_alternate_iso_index() * 8;
 }
 
@@ -876,15 +892,186 @@ static unsigned int dual_iso_playback_fix(unsigned int ctx)
     return 0;
 }
 
+/* Read the same state for the menu and the LiveView bar. No camera I/O. */
+static enum dual_iso_photo_state photo_state_7d(int primary, int quality)
+{
+    int recovery = dual_iso_alternate_iso;
+    enum dual_iso_photo_plan plan = photo_plan_7d(quality, primary,
+        recovery, get_shooting_card()->file_number);
+    int index = COERCE(dual_iso_requested_index(recovery, primary),
+                       0, (int)PHOTO_CMOS_ISO_COUNT - 1);
+    return dual_iso_state_7d(plan, bulk_failed || (dual_iso_hdr && photo_error),
+        photo_updating, enabled_ph ? applied_photo_index : -1, index, primary);
+}
+
+/* The normal ISO item already displays the ISO pair on the bottom bar.
+ * Keep this badge short and ASCII so it works with both bar fonts. */
+static LVINFO_UPDATE_FUNC(dual_iso_badge)
+{
+    LVINFO_BUFFER(24);
+    if (!lv || is_movie_mode() || is_play_or_qr_mode()) return;
+    if (!dual_iso_hdr && !enabled_ph && !bulk_failed && !photo_updating)
+        return;
+
+    int quality = pic_quality;
+    enum dual_iso_photo_state state = photo_state_7d(primary_iso(), quality);
+    const char *label = NULL;
+    item->color_fg = COLOR_YELLOW;
+    switch (state)
+    {
+        case DISO_OFF:     return;
+        case DISO_PENDING: label = "D WAIT"; break;
+        case DISO_RAW:     label = "D RAW?"; break;
+        case DISO_MANUAL:  label = "D ISO?"; break;
+        case DISO_SAME:    label = "D SAME"; break;
+        case DISO_FAILED:
+            label = "D ERR";
+            item->color_fg = COLOR_WHITE;
+            item->color_bg = COLOR_RED;
+            break;
+        case DISO_NORMAL:
+        case DISO_JPEG:
+            label = state == DISO_JPEG ? "D-OFF JPG" : "D NORMAL";
+            item->color_fg = COLOR_WHITE;
+            break;
+        case DISO_AUTO:
+        case DISO_ACTIVE:
+            if (dual_iso_has_jpeg(quality))
+            {
+                label = "DUAL JPG!";
+                item->color_fg = COLOR_ORANGE;
+            }
+            else if (state == DISO_AUTO)
+            {
+                label = "DUAL AUTO";
+            }
+            else
+            {
+                int gain = dual_iso_get_dr_improvement() / 10;
+                item->color_fg = COLOR_GREEN1;
+                snprintf(buffer, sizeof(buffer), "DUAL +%d.%d",
+                         gain / 10, gain % 10);
+                return;
+            }
+            break;
+    }
+    if (label) snprintf(buffer, sizeof(buffer), "%s", label);
+}
+
+static struct lvinfo_item photo_badge = {
+    .name = "Dual ISO",
+    .which_bar = LV_PREFER_TOP_BAR,
+    .update = dual_iso_badge,
+    .priority = 1,
+};
+
+/* NULL means that both analog gains are known and the requested recovery
+ * index has been applied. The file counter cannot predict rapid bursts. */
+static const char *photo_status_7d(struct menu_entry *entry,
+                                   struct menu_display_info *info)
+{
+    int primary = primary_iso();
+    int quality = pic_quality;
+    enum dual_iso_photo_state state = photo_state_7d(primary, quality);
+    if (state == DISO_FAILED)
+    {
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING,
+                         "Dual ISO setup failed. Restart the camera.");
+        return "Setup failed";
+    }
+    if (is_movie_mode())
+    {
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING,
+            "Dual ISO does not work in movie mode on your camera.");
+        return "Photo only";
+    }
+
+    if (state == DISO_OFF) return "OFF";
+    if (state == DISO_RAW)
+    {
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING,
+                         "Select full-size RAW only in the Canon menu.");
+        return "Full RAW needed";
+    }
+    if (state == DISO_JPEG)
+    {
+        MENU_SET_WARNING(MENU_WARN_ADVICE,
+            "RAW+JPG uses normal ISO. Select RAW only for Dual ISO.");
+        return "JPG protected";
+    }
+    if (state == DISO_MANUAL)
+    {
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING,
+                         "Choose manual ISO or a fixed Recovery ISO.");
+        return "Manual ISO needed";
+    }
+    if (state == DISO_NORMAL)
+    {
+        MENU_SET_WARNING(MENU_WARN_ADVICE,
+                         "Alternating photos. This shot uses normal ISO.");
+        return "Normal photo";
+    }
+    if (state == DISO_PENDING)
+    {
+        MENU_SET_WARNING(MENU_WARN_ADVICE, "Waiting for Dual ISO settings.");
+        return "Pending";
+    }
+    if (state == DISO_AUTO)
+    {
+        MENU_SET_WARNING(MENU_WARN_ADVICE,
+                         "Auto ISO => cannot estimate dynamic range.");
+        return "Auto ISO";
+    }
+    if (state == DISO_SAME)
+    {
+        MENU_SET_WARNING(MENU_WARN_ADVICE,
+                         "Both ISOs are identical, nothing to do.");
+        return "Same ISO";
+    }
+    if (dual_iso_has_jpeg(quality))
+        MENU_SET_WARNING(MENU_WARN_INFO,
+                         "Dual ISO affects both files. JPG may show stripes.");
+    if (applied_photo_index !=
+        dual_iso_requested_index(dual_iso_alternate_iso, primary))
+        MENU_SET_WARNING(MENU_WARN_INFO,
+                         "Recovery ISO limited to the 100-3200 range.");
+    return NULL;
+}
+
+static MENU_UPDATE_FUNC(dual_iso_photo_update)
+{
+    const char *status = photo_status_7d(entry, info);
+    if (status)
+    {
+        MENU_SET_VALUE("%s", menu_translate(status));
+        return;
+    }
+
+    int primary = primary_iso();
+    int alternate = 72 + applied_photo_index * 8;
+    MENU_SET_VALUE("%d/%d (%d EV)", raw2iso(primary), raw2iso(alternate),
+                   ABS(alternate - primary) / 8);
+}
+
 static MENU_UPDATE_FUNC(dual_iso_check)
 {
+    if (is_7d)
+    {
+        const char *status = photo_status_7d(entry, info);
+        if (status)
+        {
+            if (entry->priv == &dual_iso_hdr)
+                MENU_SET_RINFO("%s", menu_translate(status));
+            return;
+        }
+    }
     int iso1 = 72 + get_alternate_iso_index() * 8;
-    int iso2 = lens_info.iso_analog_raw/8*8;
+    int iso2 = primary_iso();
     
     if (!iso2)
         MENU_SET_WARNING(MENU_WARN_ADVICE, "Auto ISO => cannot estimate dynamic range.");
     
-    if (!iso2 && iso1 < 0)
+    if (!iso2 && dual_iso_alternate_iso < 0)
         MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Auto ISO => cannot use relative alternate ISO.");
     
     if (iso1 == iso2)
@@ -899,7 +1086,8 @@ static MENU_UPDATE_FUNC(dual_iso_check)
     int mvi = is_movie_mode();
 
     /* default checks will not work here - we need full-sized raw in photo mode */
-    int raw = mvi ? raw_lv_is_enabled() : ((pic_quality & 0xFE00FF) == (PICQ_RAW & 0xFE00FF));
+    int raw = mvi ? raw_lv_is_enabled()
+                  : dual_iso_full_raw(pic_quality, PICQ_RAW);
 
     if (mvi && !FRAME_CMOS_ISO_START)
         MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Dual ISO does not work in movie mode on your camera.");
@@ -947,14 +1135,27 @@ static MENU_UPDATE_FUNC(dual_iso_overlap_update)
 static MENU_UPDATE_FUNC(dual_iso_update)
 {
     if (!dual_iso_hdr)
+    {
+        if (is_7d && bulk_failed) dual_iso_check(entry, info);
+        return;
+    }
+
+    /* Don't show a requested ISO pair while JPEG protection, alternate
+     * shooting or a pending change prevents it from being used. */
+    dual_iso_check(entry, info);
+    if (is_7d && info->warning_level >= MENU_WARN_ADVICE)
         return;
 
     int iso1 = 72 + get_alternate_iso_index() * 8;
-    int iso2 = (lens_info.iso_analog_raw)/8*8;
+    int iso2 = primary_iso();
 
-    MENU_SET_VALUE("%d/%d", raw2iso(iso2), raw2iso(iso1));
+    if (iso2)
+        MENU_SET_VALUE("%d/%d", raw2iso(iso2), raw2iso(iso1));
+    else if (dual_iso_alternate_iso < 0)
+        MENU_SET_VALUE("Auto ISO");
+    else
+        MENU_SET_VALUE("Auto/%d", raw2iso(iso1));
 
-    dual_iso_check(entry, info);
     if (info->warning_level >= MENU_WARN_ADVICE)
         return;
     
@@ -984,6 +1185,22 @@ static struct menu_entry dual_iso_menu[] =
                 .choices = CHOICES("-6 EV", "-5 EV", "-4 EV", "-3 EV", "-2 EV", "-1 EV", "+1 EV", "+2 EV", "+3 EV", "+4 EV", "+5 EV", "+6 EV", "100", "200", "400", "800", "1600", "3200", "6400"),
                 .help  = "ISO for half of the scanlines (usually to recover shadows).",
                 .help2 = "Can be absolute or relative to primary ISO from Canon menu.",
+            },
+            {
+                .name = "Photo status",
+                .update = dual_iso_photo_update,
+                .icon_type = IT_ALWAYS_ON,
+                .shidden = 1,
+                .help = "Applied analog ISO pair and spacing in stops.",
+                .help2 = "ISO spacing is not the dynamic range gain.",
+            },
+            {
+                .name = "Protect JPG",
+                .priv = &dual_iso_protect_jpeg,
+                .max = 1,
+                .shidden = 1,
+                .help = "Pause Dual ISO for both files when shooting RAW+JPG.",
+                .help2 = "OFF: Dual ISO also affects the camera JPG.",
             },
             {
                 .name = "Dynamic range gained",
@@ -1289,6 +1506,15 @@ static unsigned int dual_iso_init()
         PHOTO_CMOS_ISO_START = 0x406944f4; // CMOS register 0000 - for photo mode, ISO 100
         PHOTO_CMOS_ISO_COUNT =          6; // from ISO 100 to 3200
         PHOTO_CMOS_ISO_SIZE  =         14; // distance between ISO 100 and ISO 200 addresses, in bytes
+
+        /* Config is loaded before module init. Older versions offered
+         * ISO 6400 but actually used the last table entry (ISO 3200). */
+        struct menu_entry *recovery = &dual_iso_menu[0].children[0];
+        recovery->max = PHOTO_CMOS_ISO_COUNT - 1;
+        dual_iso_alternate_iso = COERCE(dual_iso_alternate_iso,
+                                        recovery->min, recovery->max);
+        dual_iso_menu[0].children[1].shidden = 0;
+        dual_iso_menu[0].children[2].shidden = 0;
 
         CMOS_ISO_BITS = 3;
         CMOS_FLAG_BITS = 2;
@@ -1643,6 +1869,7 @@ static unsigned int dual_iso_init()
     if (FRAME_CMOS_ISO_START || PHOTO_CMOS_ISO_START)
     {
         menu_add("Expo", dual_iso_menu, COUNT(dual_iso_menu));
+        if (is_7d) lvinfo_add_items(&photo_badge, 1);
     }
     else
     {
@@ -1675,4 +1902,5 @@ MODULE_CONFIGS_START()
     MODULE_CONFIG(dual_iso_alternate_iso)
     MODULE_CONFIG(dual_iso_every_other)
     MODULE_CONFIG(dual_iso_file_prefix)
+    MODULE_CONFIG(dual_iso_protect_jpeg)
 MODULE_CONFIGS_END()
