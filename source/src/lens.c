@@ -3090,10 +3090,12 @@ static LVINFO_UPDATE_FUNC(iso_update)
     }
     else if (dual_iso_is_active())
     {
-        snprintf(buffer, sizeof(buffer), SYM_ISO"%d/%d", 
-            raw2iso(lens_info.iso_analog_raw),
-            raw2iso(dual_iso_get_alternate_iso())
-        );
+        int recovery = raw2iso(dual_iso_get_alternate_iso());
+        if (!is_movie_mode() && !lens_info.raw_iso)
+            snprintf(buffer, sizeof(buffer), SYM_ISO"A/%d", recovery);
+        else
+            snprintf(buffer, sizeof(buffer), SYM_ISO"%d/%d",
+                     raw2iso(lens_info.iso_analog_raw), recovery);
     }
     else if (is_movie_mode())
     {
