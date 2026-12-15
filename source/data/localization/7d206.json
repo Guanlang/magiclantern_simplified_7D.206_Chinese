@@ -56,8 +56,24 @@
       "translation": "当前照片风格"
     },
     {
+      "source": "Alternating photos. This shot uses normal ISO.",
+      "translation": "隔张拍摄，本次为普通照片。"
+    },
+    {
+      "source": "Applied analog ISO pair and spacing in stops.",
+      "translation": "两档模拟 ISO 和档位间隔。"
+    },
+    {
+      "source": "Auto ISO",
+      "translation": "自动 ISO"
+    },
+    {
       "source": "Auto int/ext",
       "translation": "自动切换内置/外接"
+    },
+    {
+      "source": "Auto/%d",
+      "translation": "自动/%d"
     },
     {
       "source": "Auto: ML chooses what's best for each video mode.",
@@ -92,6 +108,10 @@
       "translation": "调白平衡时提高画面饱和度。"
     },
     {
+      "source": "Both ISOs are identical, nothing to do.",
+      "translation": "两档 ISO 相同，没有动态范围增益。"
+    },
+    {
       "source": "CBR",
       "translation": "固定码率"
     },
@@ -124,12 +144,20 @@
       "translation": "原厂回看设为持续时进入回放"
     },
     {
+      "source": "Choose manual ISO or a fixed Recovery ISO.",
+      "translation": "请用手动 ISO 或固定恢复 ISO。"
+    },
+    {
       "source": "Close menu to enable RAW 1:1; recording must be stopped.",
       "translation": "停止录制后关闭菜单，即可启用 RAW 1:1。"
     },
     {
       "source": "Crash marker blocked autoload",
       "translation": "崩溃标记阻止自动加载"
+    },
+    {
+      "source": "DUAL (unreliable!)",
+      "translation": "DUAL（可能标错）"
     },
     {
       "source": "Display a small recording icon with basic information.",
@@ -142,6 +170,14 @@
     {
       "source": "Display more information useful for debugging.",
       "translation": "显示更多调试信息。"
+    },
+    {
+      "source": "Dual ISO affects both files. JPG may show stripes.",
+      "translation": "双 ISO 同时影响 RAW 和 JPG，JPG 可能有条纹。"
+    },
+    {
+      "source": "Dual ISO setup failed. Restart the camera.",
+      "translation": "双 ISO 设置失败，请重启相机。"
     },
     {
       "source": "EOS 7D 2.0.6\n\nRAW 1:1 (Canon x5): close the menu in Movie LiveView to enter\nthe native sensor window. Canon configures both DIGIC\nprocessors. Use the focus box to position the window. x10\nchanges preview magnification, keeping RAW 1:1. Select OFF to\nrestore zoom changed by the module. Changes wait for idle\nLiveView with recording stopped and the menu closed. Toggle\nOFF/ON to retry a failed zoom request. RAW video only; H.264 is\nnot cropped.\n\n",
@@ -158,6 +194,10 @@
     {
       "source": "Ensure your card is formatted as exFAT!",
       "translation": "请确认存储卡采用 exFAT 格式。"
+    },
+    {
+      "source": "Every other frame",
+      "translation": "隔张启用"
     },
     {
       "source": "External stereo",
@@ -178,6 +218,10 @@
     {
       "source": "Force style for REC",
       "translation": "录像时强制使用指定风格"
+    },
+    {
+      "source": "Full RAW needed",
+      "translation": "需全尺寸 RAW"
     },
     {
       "source": "Full Z on last pos.",
@@ -204,12 +248,20 @@
       "translation": "果冻效果，快速快门"
     },
     {
+      "source": "ISO spacing is not the dynamic range gain.",
+      "translation": "档位间隔与动态范围增益不同。"
+    },
+    {
       "source": "Internal mic",
       "translation": "内置麦克风"
     },
     {
       "source": "Interrupted by shutdown",
       "translation": "关机中断了加载"
+    },
+    {
+      "source": "JPG protected",
+      "translation": "JPG 已保护"
     },
     {
       "source": "L:int R:balanced",
@@ -234,6 +286,10 @@
     {
       "source": "ML Grayscale: Looks ugly, but at least framing is correct.",
       "translation": "魔灯灰度：以灰度预览显示正确的取景范围。"
+    },
+    {
+      "source": "Manual ISO needed",
+      "translation": "需手动 ISO"
     },
     {
       "source": "May help with performance.",
@@ -264,6 +320,14 @@
       "translation": "模块内存检查失败"
     },
     {
+      "source": "Normal photo",
+      "translation": "普通照片"
+    },
+    {
+      "source": "OFF: Dual ISO also affects the camera JPG.",
+      "translation": "关闭保护后，机内 JPG 可能会有双 ISO 条纹。"
+    },
+    {
       "source": "ON (fast zoom)",
       "translation": "开启（快速放大）"
     },
@@ -272,8 +336,24 @@
       "translation": "开，%d.%d%%，%s%s"
     },
     {
+      "source": "On the EOS 7D, use full-size RAW stills only. Each pair of rows\nalternates between two ISO gains. Convert the CR2 with cr2hdr to\nrecover shadows. Fine detail may show aliasing or moire.\n\n\n",
+      "translation": "EOS 7D 仅支持全尺寸 RAW 照片。每两行交替使用一档 ISO。用 cr2hdr 将 CR2 转为 DNG 可改善暗部噪声，细节可能出现锯齿和摩尔纹。\n"
+    },
+    {
+      "source": "Pause Dual ISO for both files when shooting RAW+JPG.",
+      "translation": "拍 RAW+JPG 时，相机都用普通 ISO。"
+    },
+    {
       "source": "Peaking pauses while the Magic Zoom box is visible.",
       "translation": "魔术放大框显示时，峰值标记暂停。"
+    },
+    {
+      "source": "Pending",
+      "translation": "待生效"
+    },
+    {
+      "source": "Photo status",
+      "translation": "拍照状态"
     },
     {
       "source": "Pressing shutter button.",
@@ -284,8 +364,20 @@
       "translation": "实时取景空闲时将恢复之前的放大倍率。"
     },
     {
+      "source": "Processing\n\n *  Keep the original CR2. Stripes in a 7D preview are expected.\n *  Convert the Dual ISO shot to DNG before lifting shadows.\n *  Check fine detail at 100%. Try a smaller ISO gap if needed.\n *  Leave alternating shots and custom prefixes off for bursts.\n\n",
+      "translation": "后期处理\n\n• 保留原始 CR2。7D 回放时可能看到条纹。\n• 将双 ISO 照片合成为 DNG，再提亮暗部。\n• 放大到 100% 检查细节。出现锯齿时减小 ISO 间隔。\n• 连拍时关闭隔张启用和自定义文件前缀。\n"
+    },
+    {
       "source": "Protect Image",
       "translation": "保护图像"
+    },
+    {
+      "source": "Protect JPG",
+      "translation": "保护 JPG"
+    },
+    {
+      "source": "Quick start\n\n *  Set M mode, full RAW only and ISO 100. Protect highlights.\n *  In Expo, enable Dual ISO and press Q. Try Recovery ISO 400.\n *  Check Photo status. The EV gap is not the gain in dynamic range.\n *  Take one shot. Turn Dual ISO off for a comparison shot.\n\n\n",
+      "translation": "快速入门\n\n• 用 M 档，只选全尺寸 RAW 和 ISO 100，保留高光。\n• 在曝光菜单打开双 ISO，按 Q，恢复 ISO 先选 400。\n• 查看拍照状态。两档间隔与动态范围增益不同。\n• 拍一张，再关闭双 ISO 拍一张对比。\n"
     },
     {
       "source": "Quick start\n\n *  Start at ISO 100 in Canon menu\n *  Expose to the right by changing shutter and aperture\n *  If the image is still dark, enable dual ISO\n *  Adjust alternate ISO: higher values = cleaner shadows, but more\n    artifacts\n *  Try not to go past ISO 1600; you will not see any major\n    improvements, but you will get more interpolation artifacts and\n    hot pixels.\n\n\n",
@@ -300,6 +392,14 @@
       "translation": "RAW 1:1（佳能 5 倍）"
     },
     {
+      "source": "RAW+JPG\n\n *  Protect JPG is on by default. Both files use normal ISO.\n *  D-OFF JPG means Dual ISO is paused. D WAIT means wait.\n *  With protection off, DUAL JPG! warns of stripes in the JPG.\n *  DUAL +1.6 is estimated DR gain. Check ISOs on the bottom bar.\n\n\n",
+      "translation": "RAW+JPG\n\n• 默认保护 JPG，RAW 和 JPG都用普通 ISO。\n• D-OFF JPG 表示暂停双 ISO，D WAIT 时请等待。\n• 关闭保护后，DUAL JPG! 提示 JPG 可能有条纹。\n• DUAL +1.6 是估算的动态范围增益，两档 ISO 见下方。\n"
+    },
+    {
+      "source": "RAW+JPG uses normal ISO. Select RAW only for Dual ISO.",
+      "translation": "RAW 和 JPG都用普通 ISO。使用双 ISO 请只选 RAW。"
+    },
+    {
       "source": "Rate Image",
       "translation": "给图像评分"
     },
@@ -312,16 +412,20 @@
       "translation": "以 MLV 格式录制 14 位 RAW 视频并保存元数据。\n\n可启用 mlv_snd 录制声音，启用 mlv_play 回看片段。\n更多细节见 Magic Lantern 论坛的 RAW 视频版块。\n"
     },
     {
+      "source": "Recovery ISO limited to the 100-3200 range.",
+      "translation": "恢复 ISO 已限制在 100 至 3200。"
+    },
+    {
+      "source": "Reduce flicker and isolated dots in LiveView.",
+      "translation": "减少实时取景中的闪烁和零散标记。"
+    },
+    {
       "source": "Remain.4GB",
       "translation": "距 4 GB 上限剩余时长"
     },
     {
       "source": "Remain.Card",
       "translation": "存储卡剩余时长"
-    },
-    {
-      "source": "Reduce flicker and isolated dots in LiveView.",
-      "translation": "减少实时取景中的闪烁和零散标记。"
     },
     {
       "source": "Result %d.",
@@ -332,12 +436,28 @@
       "translation": "SET＋删除键"
     },
     {
+      "source": "Same ISO",
+      "translation": "两档相同"
+    },
+    {
       "source": "Save ML settings automatically when you close the ML menu.",
       "translation": "关闭魔灯菜单时自动保存设置。"
     },
     {
+      "source": "Select full-size RAW only in the Canon menu.",
+      "translation": "请在佳能菜单只选全尺寸 RAW。"
+    },
+    {
       "source": "Select which PicStyle to use while recording.",
       "translation": "选择录像期间使用的照片风格。"
+    },
+    {
+      "source": "Setup failed",
+      "translation": "设置失败"
+    },
+    {
+      "source": "Shoot one image with the hack, one without.",
+      "translation": "双 ISO 和普通照片交替拍摄。"
     },
     {
       "source": "SinglePress -> 100%",
@@ -402,6 +522,18 @@
     {
       "source": "Very low",
       "translation": "很低"
+    },
+    {
+      "source": "Waiting for Dual ISO settings.",
+      "translation": "正在应用双 ISO 设置。"
+    },
+    {
+      "source": "Will not sync properly in burst mode or when taking pics quickly.",
+      "translation": "快速拍照或连拍时可能标错文件。"
+    },
+    {
+      "source": "With some clever post, you get less shadow noise (more DR).",
+      "translation": "7D 仅支持全尺寸 RAW 照片，需后期合成。"
     },
     {
       "source": "You have to restart camera before setting takes effect.",
