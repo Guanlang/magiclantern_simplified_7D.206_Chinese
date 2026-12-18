@@ -13,11 +13,11 @@
     },
     {
       "source": "Left/right: films. Center: copies. Q then SET: save.",
-      "translation": "左右打开滤镜列表，中键看成片，Q 后按 SET 保存。"
+      "translation": "左右选滤镜，按摇杆中键看成片，Q 后按 SET 保存。"
     },
     {
       "source": "L/R: films  INFO: A/B  Q: save  Center: copies",
-      "translation": "左右滤镜 INFO对比 Q保存 中键成片"
+      "translation": "左右滤镜 INFO对比 Q保存 摇杆中键看成片"
     },
     {
       "source": "Film list",
@@ -25,7 +25,7 @@
     },
     {
       "source": "No saved JPGs",
-      "translation": "没有成片，按中键返回原片"
+      "translation": "没有成片，按摇杆中键返回原片"
     },
     {
       "source": "Saved JPGs",
@@ -37,19 +37,19 @@
     },
     {
       "source": "L/R: films  Center: copies  SET: exit",
-      "translation": "上下选片 左右滤镜 中键成片 SET退出"
+      "translation": "上下选片 左右滤镜 摇杆中键看成片 SET退出"
     },
     {
       "source": "Up/down: copies  Center: sources  SET: exit",
-      "translation": "上下看成片 中键返回原片 SET退出"
+      "translation": "上下看成片 摇杆中键返回原片 SET退出"
     },
     {
       "source": "L/R: films  INFO: A/B  Center: copies",
-      "translation": "左右滤镜 INFO对比 中键成片 SET退出"
+      "translation": "左右滤镜 INFO对比 摇杆中键看成片 SET退出"
     },
     {
       "source": "SET: preview  Center: view saved JPG",
-      "translation": "SET 返回预览  中键查看成片"
+      "translation": "SET 返回预览  摇杆中键看成片"
     },
     {
       "source": "Kodak Gold 200",

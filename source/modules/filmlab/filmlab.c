@@ -539,6 +539,21 @@ static unsigned int keys(unsigned int key)
     return 0;
 }
 
+/* On the 7D, handle_longpress_events runs before module callbacks.
+ * A short joystick click in the menu becomes a synthetic SET. Recover
+ * it before the portable callback loses the event's FAKE_BTN flag.
+ * Keep physical SET and grouped wheel events on the normal path. */
+static unsigned int joystick_key(unsigned int raw)
+{
+    const struct event *event = (const struct event *)raw;
+    if (!active || !IS_FAKE(event)) return 1;
+    if (event->param == MLEV_JOYSTICK_LONG ||
+        module_translate_key(event->param, MODULE_KEY_PORTABLE) ==
+        MODULE_KEY_PRESS_SET)
+        return keys(MODULE_KEY_JOY_CENTER);
+    return 1;
+}
+
 static int paint(struct fl_screen *pic)
 {
     /* Only paint in the 7D LCD menu image backend, never live view. */
@@ -711,5 +726,6 @@ MODULE_INFO_START()
 MODULE_INFO_END()
 
 MODULE_CBRS_START()
+    MODULE_CBR(CBR_KEYPRESS_RAW, joystick_key, 0)
     MODULE_CBR(CBR_KEYPRESS, keys, 0)
 MODULE_CBRS_END()

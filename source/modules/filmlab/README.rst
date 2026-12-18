@@ -8,7 +8,8 @@ only the CR2 is opened. Both files count as one photo.
 
 * Up/down or rear wheel changes photo after the current read.
 * Left/right opens the film list. Browse, then SET to apply.
-* MENU backs out of the list. Joystick center toggles copies.
+* MENU backs out of the list. Click the joystick to view copies.
+* After export, click the joystick for the saved JPG or SET to go back.
 * INFO compares the original. SET or MENU exits the preview.
 * Q then SET saves a new JPG to FILMLAB at card root.
 * MENU cancels export. Wait for the result before removing CF.
