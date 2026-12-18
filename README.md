@@ -9,7 +9,7 @@
 ## 使用步骤
 1.需要先用 MLinstall 准备 CF 卡---[MLinstall 项目](https://github.com/petabyt/mlinstall),这一步可以通过读卡器将CF卡插入电脑来进行.  
 2.同样的,相机也需要用 MLinstall开启启动标志.  
-3.将压缩包[magiclantern-7D.206-zh-CN--test.zip](magiclantern-7D.206-zh-CN--test.zip)解压到 CF 卡根目录。  
+3.将压缩包[magiclantern-7D.206-zh-CN--test.zip](https://github.com/Guanlang/magiclantern_simplified_7D.206_Chinese/releases)解压到 CF 卡根目录。  
 4.将 CF 卡插入相机，开机后按 **删除** 键进入魔灯界面.
 
 **[使用手册](manual.md)** 
