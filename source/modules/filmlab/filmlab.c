@@ -9,9 +9,9 @@
 #include <menu.h>
 #include <propvalues.h>
 #include "preview.h"
+#include "photos.h"
 
 #define TITLE "FilmLab"
-#define NAME_SIZE 13
 #define LIMIT_MS 30000u
 
 static const char *const looks[] =
@@ -25,7 +25,7 @@ static volatile int step, look, original;
 static struct semaphore *lock;
 static struct fl_screen *published;
 static const char *message;
-static char current[NAME_SIZE];
+static char current[FL_NAME_SIZE];
 static int shown_look, shown_original;
 static unsigned started;
 
@@ -60,21 +60,7 @@ static void publish(struct fl_screen *picture, const char *name,
     if (active) menu_redraw();
 }
 
-static int supported(const char *name)
-{
-    /* Canon DCF filenames only. Ignore folders, sidecars and non-ASCII. */
-    for (int i = 0; i < 8; i++)
-    {
-        char c = name[i];
-        if ((c < '0' || c > '9') && (c < 'A' || c > 'Z') &&
-            (c < 'a' || c > 'z') && c != '_') return 0;
-    }
-    return name[8] == '.' && !name[12] &&
-           (!strcasecmp(name + 9, "JPG") || !strcasecmp(name + 9, "CR2"));
-}
-
-/* One sequential directory pass, constant memory even on a full card.
- * Start at the last DCF filename. Paired JPG and CR2 are adjacent. */
+/* Resolve pairs before opening anything. Never open the companion JPG. */
 static int choose(const char *dir, char *name, int direction)
 {
     struct fio_file *file = alloc_fio_file();
@@ -85,35 +71,32 @@ static int choose(const char *dir, char *name, int direction)
         free(file);
         return 0;
     }
-    char next[NAME_SIZE] = "", wrap[NAME_SIZE] = "";
+    struct fl_choices choices = {0};
     unsigned n = 0;
     do
     {
         if (stopped() || (unsigned)get_ms_clock() - started > LIMIT_MS)
         {
-            next[0] = wrap[0] = 0;
+            choices.next[0] = choices.wrap[0] = 0;
             break;
         }
         struct file_info item = convert_fio_file_info(file);
-        if ((item.mode & (ATTR_DIRECTORY | ATTR_HIDDEN | ATTR_SYSTEM)) ||
-            !supported(item.name)) continue;
-        if (!wrap[0] || direction * strcasecmp(item.name, wrap) < 0)
-            memcpy(wrap, item.name, NAME_SIZE);
-        if (direction * strcasecmp(item.name, name) > 0 &&
-            (!next[0] || direction * strcasecmp(item.name, next) < 0))
-            memcpy(next, item.name, NAME_SIZE);
+        if (!(item.mode & (ATTR_DIRECTORY | ATTR_HIDDEN | ATTR_SYSTEM)))
+            fl_consider(&choices, item.name, name, direction);
         if (!(++n % 128)) msleep(10);
     }
     while (FIO_FindNextEx(it, file) == 0);
     FIO_FindClose(it);
     free(file);
-    memcpy(name, next[0] ? next : wrap, NAME_SIZE);
+    memcpy(name, fl_selected(&choices), FL_NAME_SIZE);
     return name[0] != 0;
 }
 
 static int read_chunk(void *file, uint8_t *buffer, unsigned size)
 {
-    if (cancelled() || (unsigned)get_ms_clock() - started > LIMIT_MS)
+    /* A wheel event queues another photo. Finish this decode and close
+     * the file first. Exit, shutdown and the read deadline still abort. */
+    if (stopped() || (unsigned)get_ms_clock() - started > LIMIT_MS)
         return 0;
     return FIO_ReadFile(file, buffer, size) == (int)size;
 }
@@ -131,7 +114,9 @@ static int load(const char *dir, const char *name, struct fl_frame *frame)
     if (workspace && buffer && !cancelled())
     {
         FILE *file = FIO_OpenFile(path, O_RDONLY | O_SYNC);
-        if (file && !IS_ERROR(file))
+        /* FIO_OpenFile translates failure to NULL. A DryOS handle is
+         * opaque, so an odd handle must also reach FIO_CloseFile. */
+        if (file)
         {
             struct fl_input input = { file, read_chunk, size, buffer };
             ok = fl_decode(&input, workspace, frame);
@@ -172,7 +157,8 @@ static void preview_task(void *unused)
     struct fl_frame *frame = NULL;
     struct fl_screen *out = NULL;
     struct fl_table *table = NULL;
-    char dir[FIO_MAX_PATH_LENGTH], name[NAME_SIZE] = "";
+    char dir[FIO_MAX_PATH_LENGTH], name[FL_NAME_SIZE] = "";
+    char loaded[FL_NAME_SIZE] = "";
     int ready = 0, last_style = -1, last_before = -1;
     unsigned wait_start = get_ms_clock();
 
@@ -201,7 +187,6 @@ static void preview_task(void *unused)
         if (direction)
         {
             step = 0;
-            ready = 0;
             started = get_ms_clock();
             publish(NULL, "", "Reading photo...", 0, 0);
             if (!choose(dir, name, direction))
@@ -210,15 +195,23 @@ static void preview_task(void *unused)
                 goto wait_exit;
             }
             if (cancelled()) continue;
-            publish(NULL, name, "Reading photo...", 0, 0);
-            if (!load(dir, name, frame))
+            /* Wrapping a single pair should reuse the decoded CR2. */
+            if (strcasecmp(name, loaded))
             {
-                if (!cancelled())
-                    publish(NULL, name, "Cannot read preview", 0, 0);
-                continue;
+                loaded[0] = 0;
+                ready = 0;
+                publish(NULL, name, "Reading photo...", 0, 0);
+                if (!load(dir, name, frame))
+                {
+                    if (!cancelled())
+                        publish(NULL, name, "Cannot read preview", 0, 0);
+                    continue;
+                }
+                memcpy(loaded, name, sizeof(loaded));
             }
             ready = 1;
             last_style = -1;
+            if (cancelled()) continue;
         }
         int style = look, before = original;
         if (ready && (last_style != style || last_before != before))
@@ -396,6 +389,7 @@ static MENU_UPDATE_FUNC(show_preview)
         return;
     }
     const char *status = message;
+    if (step && current[0] && !published) status = "Switching photo...";
     if (!status && (!published || !ok)) status = "Waiting for playback...";
     if (!status && !paint(published)) status = "Playback unavailable";
     if (status)
@@ -408,7 +402,7 @@ static MENU_UPDATE_FUNC(show_preview)
         bmp_printf(FONT_MED, 194, 0, "%s", menu_translate(style));
     }
     give_semaphore(lock);
-    const char *hint = "Up/down: file  Left/right: film  INFO: A/B  SET: exit";
+    const char *hint = "Up/down: photo  Left/right: film  INFO: A/B  SET: exit";
     bmp_printf(FONT_MED, 12, 457, "%s", menu_translate(hint));
 }
 
@@ -418,7 +412,7 @@ static struct menu_entry film_menu[] =
         .name = TITLE,
         .select = start_preview,
         .update = show_preview,
-        .help = "Preview four films on JPG or embedded CR2 image.",
+        .help = "RAW+JPG uses the CR2 preview. Single JPG supported.",
     }
 };
 

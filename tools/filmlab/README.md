@@ -52,9 +52,13 @@ $cli = ".\tools\filmlab\build\x86\FilmLab.Cli.exe"
 
 ```powershell
 $fl = 'source/modules/filmlab'
+gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl tools/filmlab/test_photos.c -o test_photos.exe
+.\test_photos.exe
 gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl "$fl/engine/film.c" "$fl/decode.c" "$fl/display.c" tools/filmlab/test_preview.c -o test_preview.exe
 .\test_preview.exe "D:\Photos\IMG_0001.JPG" "D:\Photos\IMG_0002.CR2"
 ```
+
+`test_photos.c` 覆盖 720 种目录排列，检查机内版按主文件名合并 RAW+JPG、优先选择 CR2、单独 JPG、双向切换和首尾循环。佳能回放删除需要在实机上另行验证。
 
 在 `source/modules/filmlab/engine/film.c` 的 `recipes` 中调整九点曲线、色度混合矩阵和阴影、高光偏移。重新编译后用相同输入和参数比较。引擎只需一份约 15 KB 的状态，按行处理 RGB/BGR。桌面程序仍会在内存中保留整图。
 

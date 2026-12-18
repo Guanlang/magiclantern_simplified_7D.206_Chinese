@@ -12,8 +12,8 @@
       "translation": "正在退出胶片暗房..."
     },
     {
-      "source": "Preview four films on JPG or embedded CR2 image.",
-      "translation": "预览 JPG 或 CR2 内置图片的四种胶片效果。"
+      "source": "RAW+JPG uses the CR2 preview. Single JPG supported.",
+      "translation": "RAW+JPG 仅读 CR2 内置预览，也支持单独的 JPG。"
     },
     {
       "source": "Use Shoot on rear LCD outside LiveView.",
@@ -40,6 +40,10 @@
       "translation": "正在读取照片..."
     },
     {
+      "source": "Switching photo...",
+      "translation": "正在切换照片..."
+    },
+    {
       "source": "Applying film...",
       "translation": "正在应用胶片效果..."
     },
@@ -64,7 +68,7 @@
       "translation": "无法读取预览，请切换照片"
     },
     {
-      "source": "Up/down: file  Left/right: film  INFO: A/B  SET: exit",
+      "source": "Up/down: photo  Left/right: film  INFO: A/B  SET: exit",
       "translation": "上下选片  左右胶片  INFO 原图  SET 退出"
     },
     {
