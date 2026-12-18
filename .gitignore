@@ -33,6 +33,10 @@ tags
 *.log
 *.pyc
 /tools/filmlab/build/
+/source/modules/**/build/
+/source/platform/**/build/
+/source/build/
+/source/src/build/
 build_tools/xor_chk
 docs/html
 docs/latex

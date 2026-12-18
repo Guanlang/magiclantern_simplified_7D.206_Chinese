@@ -36,6 +36,7 @@ ML_MODULES = \
     raw_video/mlv_rec \
     raw_video/mlv_snd \
     file_man \
+    filmlab \
     pic_view \
     ettr \
     dual_iso \

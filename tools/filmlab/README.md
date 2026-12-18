@@ -1,6 +1,6 @@
 # FilmLab 胶片暗房 · Windows 实验版
 
-用 7D 的普通 JPG、JPEG 或 CR2 在本地比较四种原创风格。风格名表示视觉参考，未使用富士官方 LUT。此阶段只提供桌面程序，请勿把这些文件复制到 CF 卡的模块目录。
+用 7D 的普通 JPG、JPEG 或 CR2 在本地比较四种原创风格。风格名表示视觉参考，未使用富士官方 LUT。本目录提供桌面程序，请勿把这些文件复制到 CF 卡的模块目录。机内版见[胶片暗房手册](../../manual.md#胶片暗房)。
 
 ## 快速使用
 
@@ -21,7 +21,7 @@
 - JPG 使用 Windows 图像解码器。CR2 通过 [LibRaw C API](https://www.libraw.org/docs/API-C.html) 解码传感器数据，使用可用的拍摄白平衡和 sRGB 输出。需匹配程序位数的可信 `libraw.dll`。搜索顺序为环境变量 `FILMLAB_LIBRAW` 指定的绝对路径、程序目录、程序旁的 `libraw.path` 文本文件中记录的绝对路径。若更换库，重启程序。
 - 7D 样片的 CR2 解码尺寸为 5202 × 3465，机内 JPG 为 5184 × 3456。原图对比以当前文件为准。两者的裁切、基准亮度和色彩可能不同。导出不复制 EXIF、ICC 配置或定位信息。
 - 预览先缩小再调色。导出从全尺寸图重新计算，颗粒按像素生成。曝光补偿作用于解码后的 8 位 sRGB，不能恢复已剪裁的高光。请用普通单 ISO 照片，本版不检测或合成 Dual ISO。
-- 调色引擎可移植。Windows 使用的 LibRaw、图形界面和 JPEG 编解码不随引擎移植。没有生成 `filmlab.mo` 或改动固件包。
+- 两端共用调色引擎。相机模块用 JPEG 各块的直流分量生成预览，CR2 取内嵌 JPEG。Windows 使用 LibRaw 解码 CR2，基准色彩和机身预览可能不同。
 
 ## 构建与测试
 
@@ -47,6 +47,14 @@ $cli = ".\tools\filmlab\build\x86\FilmLab.Cli.exe"
 ```
 
 ## 修改配方
+
+用本机 GCC 可直接测试相机端的解码和显示代码。在仓库根目录运行，最后一行传入来自 7D 的普通横拍、竖拍样片。
+
+```powershell
+$fl = 'source/modules/filmlab'
+gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl "$fl/engine/film.c" "$fl/decode.c" "$fl/display.c" tools/filmlab/test_preview.c -o test_preview.exe
+.\test_preview.exe "D:\Photos\IMG_0001.JPG" "D:\Photos\IMG_0002.CR2"
+```
 
 在 `source/modules/filmlab/engine/film.c` 的 `recipes` 中调整九点曲线、色度混合矩阵和阴影、高光偏移。重新编译后用相同输入和参数比较。引擎只需一份约 15 KB 的状态，按行处理 RGB/BGR。桌面程序仍会在内存中保留整图。
 

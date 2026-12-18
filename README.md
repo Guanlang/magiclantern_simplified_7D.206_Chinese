@@ -14,9 +14,10 @@
 
 **[使用手册](manual.md)** 
 
-## FilmLab 胶片暗房（Windows 实验版）
+## FilmLab 胶片暗房（实验版）
 
-用普通 JPG 或 CR2 预览四种原创胶片配方，调整强度、曝光和颗粒，另存全尺寸 JPG 或对比图。详见 [操作与构建说明](tools/filmlab/README.md)。目前只在电脑上运行，机身固件包不含此功能。
+- **7D 机内预览**　用本分支重新构建 7D.206，启用 `filmlab.mo` 并重启，在「拍摄 → 胶片暗房」浏览当前文件夹内的 JPG 和 CR2 内置预览。详见[实机操作与退出方法](manual.md#胶片暗房)。仓库根目录的旧版测试 ZIP 不含此模块。
+- **Windows 调色**　支持解码普通 CR2、调整强度、曝光和颗粒，另存全尺寸 JPG 或对比图。详见[操作与构建说明](tools/filmlab/README.md)。
 
 ## 项目结构
 
@@ -33,7 +34,7 @@
     │   ├── 7D.203/                     # 2.0.3 平台，部分头文件由 2.0.6 复用
     │   └── 7D_MASTER.203/              # 2.0.3 的主 DIGIC 代码
     ├── modules/                        # RAW 录像、裁切等可选模块
-    │   └── filmlab/engine/             # 独立 C 调色引擎，尚未接入机身
+    │   └── filmlab/                    # 机内选片、预览解码和共用 C 调色引擎
     ├── scripts/                        # 相机端 Lua 脚本
     ├── data/
     │   ├── localization/

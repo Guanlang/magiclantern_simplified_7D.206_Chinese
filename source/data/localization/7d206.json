@@ -4,6 +4,70 @@
   "font": "zh_cn",
   "messages": [
     {
+      "source": "FilmLab",
+      "translation": "胶片暗房"
+    },
+    {
+      "source": "Preview four films on JPG or embedded CR2 image.",
+      "translation": "预览 JPG 或 CR2 内置图片的四种胶片效果。"
+    },
+    {
+      "source": "Use Shoot on rear LCD outside LiveView.",
+      "translation": "请关闭实时取景和外接显示，从拍摄菜单进入。"
+    },
+    {
+      "source": "Classic Chrome",
+      "translation": "经典正片"
+    },
+    {
+      "source": "Classic Negative",
+      "translation": "经典负片"
+    },
+    {
+      "source": "Velvia",
+      "translation": "鲜艳反转片"
+    },
+    {
+      "source": "Acros",
+      "translation": "银盐黑白"
+    },
+    {
+      "source": "Reading photo...",
+      "translation": "正在读取照片..."
+    },
+    {
+      "source": "Applying film...",
+      "translation": "正在应用胶片效果..."
+    },
+    {
+      "source": "Playback unavailable",
+      "translation": "无法打开回放，请按 SET 返回"
+    },
+    {
+      "source": "Waiting for playback...",
+      "translation": "正在等待回放..."
+    },
+    {
+      "source": "Not enough memory",
+      "translation": "可用内存不足，请按 SET 返回"
+    },
+    {
+      "source": "No JPG or CR2 in current folder",
+      "translation": "当前目录没有 JPG 或 CR2"
+    },
+    {
+      "source": "Cannot read preview",
+      "translation": "无法读取预览，请切换照片"
+    },
+    {
+      "source": "Up/down: file  Left/right: film  INFO: A/B  SET: exit",
+      "translation": "上下选片  左右胶片  INFO 原图  SET 退出"
+    },
+    {
+      "source": "Four film looks for JPG and CR2 previews.",
+      "translation": "为 JPG 和 CR2 预览四种胶片效果。"
+    },
+    {
       "source": "10 dB",
       "translation": "10 dB"
     },

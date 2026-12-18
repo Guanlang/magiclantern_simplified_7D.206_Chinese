@@ -1,0 +1,402 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * EOS 7D playback preview. Only the ML menu task touches the LCD.
+ * The reader owns all dynamic buffers and publishes a completed picture
+ * under a short lock. No filesystem calls in menu or key callbacks.
+ */
+#include <module.h>
+#include <dryos.h>
+#include <bmp.h>
+#include <menu.h>
+#include <propvalues.h>
+#include "preview.h"
+
+#define TITLE "FilmLab"
+#define NAME_SIZE 13
+#define LIMIT_MS 30000u
+
+static const char *const looks[] =
+{
+    "Classic Chrome", "Classic Negative", "Velvia", "Acros"
+};
+
+static volatile int active, running, backend;
+static volatile unsigned last_draw;
+static volatile int step, look, original;
+static struct semaphore *lock;
+static struct fl_screen *published;
+static const char *message;
+static char current[NAME_SIZE];
+static int shown_look, shown_original;
+static unsigned started;
+
+static int unavailable(void)
+{
+    /* The private RCA state is not exported in 7D_206.sym. */
+    return ml_shutdown_requested || lv || RECORDING ||
+           strcmp(get_display_device_name(), "LCD") != 0;
+}
+
+static int stopped(void)
+{
+    return !active || unavailable() || !gui_menu_shown() ||
+           (unsigned)get_ms_clock() - last_draw > 4000u;
+}
+
+static int cancelled(void)
+{
+    return stopped() || step != 0;
+}
+
+static void publish(struct fl_screen *picture, const char *name,
+                    const char *status, int style, int before)
+{
+    take_semaphore(lock, 0);
+    published = picture;
+    message = status;
+    snprintf(current, sizeof(current), "%s", name);
+    shown_look = style;
+    shown_original = before;
+    give_semaphore(lock);
+    if (active) menu_redraw();
+}
+
+static int supported(const char *name)
+{
+    /* Canon DCF filenames only. Ignore folders, sidecars and non-ASCII. */
+    for (int i = 0; i < 8; i++)
+    {
+        char c = name[i];
+        if ((c < '0' || c > '9') && (c < 'A' || c > 'Z') &&
+            (c < 'a' || c > 'z') && c != '_') return 0;
+    }
+    return name[8] == '.' && !name[12] &&
+           (!strcasecmp(name + 9, "JPG") || !strcasecmp(name + 9, "CR2"));
+}
+
+/* One sequential directory pass, constant memory even on a full card.
+ * Start at the last DCF filename. Paired JPG and CR2 are adjacent. */
+static int choose(const char *dir, char *name, int direction)
+{
+    struct fio_file *file = alloc_fio_file();
+    if (!file) return 0;
+    struct fio_dirent *it = FIO_FindFirstEx(dir, file);
+    if (!it || IS_ERROR(it))
+    {
+        free(file);
+        return 0;
+    }
+    char next[NAME_SIZE] = "", wrap[NAME_SIZE] = "";
+    unsigned n = 0;
+    do
+    {
+        if (stopped() || (unsigned)get_ms_clock() - started > LIMIT_MS)
+        {
+            next[0] = wrap[0] = 0;
+            break;
+        }
+        struct file_info item = convert_fio_file_info(file);
+        if ((item.mode & (ATTR_DIRECTORY | ATTR_HIDDEN | ATTR_SYSTEM)) ||
+            !supported(item.name)) continue;
+        if (!wrap[0] || direction * strcasecmp(item.name, wrap) < 0)
+            memcpy(wrap, item.name, NAME_SIZE);
+        if (direction * strcasecmp(item.name, name) > 0 &&
+            (!next[0] || direction * strcasecmp(item.name, next) < 0))
+            memcpy(next, item.name, NAME_SIZE);
+        if (!(++n % 128)) msleep(10);
+    }
+    while (FIO_FindNextEx(it, file) == 0);
+    FIO_FindClose(it);
+    free(file);
+    memcpy(name, next[0] ? next : wrap, NAME_SIZE);
+    return name[0] != 0;
+}
+
+static int read_chunk(void *file, uint8_t *buffer, unsigned size)
+{
+    if (cancelled() || (unsigned)get_ms_clock() - started > LIMIT_MS)
+        return 0;
+    return FIO_ReadFile(file, buffer, size) == (int)size;
+}
+
+static int load(const char *dir, const char *name, struct fl_frame *frame)
+{
+    char path[FIO_MAX_PATH_LENGTH];
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    uint32_t size;
+    if (FIO_GetFileSize(path, &size) || !size || size > 64u * 1024 * 1024)
+        return 0;
+    FILE *file = FIO_OpenFile(path, O_RDONLY | O_SYNC);
+    if (!file || IS_ERROR(file)) return 0;
+
+    void *workspace = tmp_malloc(fl_workspace_size());
+    uint8_t *buffer = fio_malloc(FL_CHUNK);
+    struct fl_input input = { file, read_chunk, size, buffer };
+    int ok = fl_decode(&input, workspace, frame);
+    if (buffer) fio_free(buffer);
+    if (workspace) tmp_free(workspace);
+    FIO_CloseFile(file);
+    return ok;
+}
+
+static void preview_task(void *unused)
+{
+    struct fl_frame *frame = NULL;
+    struct fl_screen *out = NULL;
+    struct fl_table *table = NULL;
+    char dir[FIO_MAX_PATH_LENGTH], name[NAME_SIZE] = "";
+    int ready = 0, last_style = -1, last_before = -1;
+    unsigned wait_start = get_ms_clock();
+
+    while (!backend && !stopped())
+    {
+        if ((unsigned)get_ms_clock() - wait_start > 5000u)
+        {
+            publish(NULL, "", "Playback unavailable", 0, 0);
+            goto wait_exit;
+        }
+        msleep(50);
+    }
+    if (stopped()) goto done;
+    snprintf(dir, sizeof(dir), "%s", get_dcim_dir());
+    frame = tmp_malloc(sizeof(*frame));
+    if (frame) out = tmp_malloc(sizeof(*out));
+    if (out) table = tmp_malloc(sizeof(*table));
+    if (!frame || !out || !table)
+    {
+        publish(NULL, "", "Not enough memory", 0, 0);
+        goto wait_exit;
+    }
+    while (!stopped())
+    {
+        int direction = step;
+        if (direction)
+        {
+            step = 0;
+            ready = 0;
+            started = get_ms_clock();
+            publish(NULL, "", "Reading photo...", 0, 0);
+            if (!choose(dir, name, direction))
+            {
+                publish(NULL, "", "No JPG or CR2 in current folder", 0, 0);
+                goto wait_exit;
+            }
+            if (cancelled()) continue;
+            publish(NULL, name, "Reading photo...", 0, 0);
+            if (!load(dir, name, frame))
+            {
+                if (!cancelled())
+                    publish(NULL, name, "Cannot read preview", 0, 0);
+                continue;
+            }
+            ready = 1;
+            last_style = -1;
+        }
+        int style = look, before = original;
+        if (ready && (last_style != style || last_before != before))
+        {
+            /* Withdraw before reusing memory, also on cancellation. */
+            publish(NULL, name, "Applying film...", 0, 0);
+            if (!fl_preview(frame, out, table, style, before ? 0 : 100,
+                            cancelled))
+            {
+                ready = 0;
+                if (!cancelled())
+                    publish(NULL, name, "Cannot read preview", 0, 0);
+                continue;
+            }
+            if (!cancelled() && style == look && before == original)
+            {
+                publish(out, name, NULL, style, before);
+                last_style = style;
+                last_before = before;
+            }
+            else last_style = -1;
+        }
+        msleep(40);
+    }
+    goto done;
+
+wait_exit:
+    while (!stopped()) msleep(100);
+done:
+    active = 0;
+    publish(NULL, "", NULL, 0, 0);
+    if (frame) tmp_free(frame);
+    if (out) tmp_free(out);
+    if (table) tmp_free(table);
+    running = 0;
+    if (gui_menu_shown() && !ml_shutdown_requested) menu_redraw();
+}
+
+static MENU_SELECT_FUNC(start_preview)
+{
+    if (running || unavailable() || !gui_menu_shown() ||
+        !is_menu_entry_selected("Shoot", TITLE)) return;
+    backend = original = 0;
+    step = -1;
+    last_draw = get_ms_clock();
+    running = active = 1;
+    uint32_t id = task_create("filmlab", 0x1d, 0x4000, preview_task, NULL);
+    if (!id || (id & 1))
+    {
+        running = active = 0;
+        NotifyBox(2000, "%s", menu_translate("Not enough memory"));
+    }
+}
+
+static unsigned int keys(unsigned int key)
+{
+    if (!active) return 1;
+    if (!gui_menu_shown() || unavailable() ||
+        !is_menu_entry_selected("Shoot", TITLE))
+    {
+        active = 0;
+        return 1;
+    }
+    switch (key)
+    {
+        case MODULE_KEY_WHEEL_UP:
+        case MODULE_KEY_PRESS_UP:
+            step = 1;
+            break;
+        case MODULE_KEY_WHEEL_DOWN:
+        case MODULE_KEY_PRESS_DOWN:
+            step = -1;
+            break;
+        case MODULE_KEY_WHEEL_RIGHT:
+        case MODULE_KEY_PRESS_RIGHT:
+            look = (look + 1) % FL_COUNT;
+            original = 0;
+            break;
+        case MODULE_KEY_WHEEL_LEFT:
+        case MODULE_KEY_PRESS_LEFT:
+            look = (look + FL_COUNT - 1) % FL_COUNT;
+            original = 0;
+            break;
+        case MODULE_KEY_INFO:
+            original = !original;
+            break;
+        case MODULE_KEY_MENU:
+        case MODULE_KEY_PRESS_SET:
+            active = 0;
+            break;
+        case MODULE_KEY_UNPRESS_SET:
+        case MODULE_KEY_UNPRESS_UDLR:
+        case MODULE_KEY_Q:
+        case MODULE_KEY_JOY_CENTER:
+            return 0;
+        case MODULE_KEY_PRESS_HALFSHUTTER:
+        case MODULE_KEY_PRESS_FULLSHUTTER:
+        case MODULE_KEY_TRASH:
+        case MODULE_KEY_PLAY:
+        case MODULE_KEY_LV:
+            active = 0;
+            return 1;
+        default:
+            return 1;
+    }
+    menu_redraw();
+    return 0;
+}
+
+static int paint(struct fl_screen *pic)
+{
+    /* Only paint in the 7D LCD menu image backend, never live view. */
+    if (!active || unavailable() || !gui_menu_shown() ||
+        !is_play_mode()) return 0;
+    struct vram_info v = *get_yuv422_vram();
+    if (!v.vram || v.width != 720 || v.height != 480 ||
+        v.pitch != 1440 || !pic->width || !pic->height ||
+        pic->width > FL_WIDTH || pic->height > FL_HEIGHT) return 0;
+    int x = ((720 - pic->width) / 2) & ~1;
+    int y = (480 - pic->height) / 2;
+    for (unsigned i = 0; i < pic->height; i++)
+    {
+        if (!(i % 16) && (!active || unavailable() || !is_play_mode() ||
+            !gui_menu_shown() || get_yuv422_vram()->vram != v.vram)) return 0;
+        memcpy(v.vram + (y + i) * v.pitch + x * 2,
+               pic->pairs + i * pic->width / 2, pic->width * 2);
+    }
+    bmp_fill(COLOR_EMPTY, x, y, pic->width, pic->height);
+    return 1;
+}
+
+static MENU_UPDATE_FUNC(show_preview)
+{
+    MENU_SET_ICON(IT_ACTION, 0);
+    if (!entry->selected) return;
+    if (!info->can_custom_draw || unavailable())
+    {
+        active = 0;
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING,
+                         "Use Shoot on rear LCD outside LiveView.");
+        return;
+    }
+    if (!active) return;
+    last_draw = get_ms_clock();
+    info->custom_drawing = CUSTOM_DRAW_THIS_MENU;
+    int ok = (!backend || is_play_mode()) &&
+             menu_request_image_backend() && is_play_mode();
+    if (backend && !ok)
+    {
+        active = 0;
+        return;
+    }
+    if (ok) backend = 1;
+    bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+    if (take_semaphore_now(lock))
+    {
+        info->custom_drawing = CUSTOM_DRAW_DO_NOT_DRAW;
+        return;
+    }
+    const char *status = message;
+    if (!status && (!published || !ok)) status = "Waiting for playback...";
+    if (!status && !paint(published)) status = "Playback unavailable";
+    if (status)
+        bmp_printf(FONT_MED, 80, 220, "%s", menu_translate(status));
+    bmp_printf(FONT_MED, 14, 0, "FilmLab   %s", current);
+    if (published)
+    {
+        const char *style = shown_original ? "Original" : looks[shown_look];
+        bmp_printf(FONT_MED, 410, 0, "%s", menu_translate(style));
+    }
+    give_semaphore(lock);
+    const char *hint = "Up/down: file  Left/right: film  INFO: A/B  SET: exit";
+    bmp_printf(FONT_MED, 12, 457, "%s", menu_translate(hint));
+}
+
+static struct menu_entry film_menu[] =
+{
+    {
+        .name = TITLE,
+        .select = start_preview,
+        .update = show_preview,
+        .help = "Preview four films on JPG or embedded CR2 image.",
+    }
+};
+
+static unsigned int film_init(void)
+{
+    if (!is_camera("7D", "2.0.6")) return 1;
+    lock = create_named_semaphore("filmlab", SEM_CREATE_UNLOCKED);
+    if (!lock || IS_ERROR(lock)) return 1;
+    menu_add("Shoot", film_menu, COUNT(film_menu));
+    return 0;
+}
+
+static unsigned int film_deinit(void)
+{
+    active = 0;
+    if (running) return 1;
+    menu_remove("Shoot", film_menu, COUNT(film_menu));
+    return 0;
+}
+
+MODULE_INFO_START()
+    MODULE_INIT(film_init)
+    MODULE_DEINIT(film_deinit)
+MODULE_INFO_END()
+
+MODULE_CBRS_START()
+    MODULE_CBR(CBR_KEYPRESS, keys, 0)
+MODULE_CBRS_END()
