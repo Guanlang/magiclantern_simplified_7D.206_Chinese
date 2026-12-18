@@ -40,4 +40,7 @@ int fl_build(struct fl_table *table, int look, int strength,
 void fl_row(const struct fl_table *table, const uint8_t *src, uint8_t *dst,
             unsigned x, unsigned y, unsigned count, int bgr);
 
+/* In-place RGB colour only. Camera paths add grain once, on luma. */
+void fl_color_rgb(const struct fl_table *table, uint8_t *rgb, unsigned count);
+
 #endif

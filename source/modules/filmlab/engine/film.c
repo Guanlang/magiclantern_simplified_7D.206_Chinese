@@ -2,6 +2,7 @@
  * Original FilmLab looks. No camera-specific code, heap or floating point.
  */
 #include "film.h"
+#include "grain.h"
 
 const char fl_prefix[FL_COUNT][3] =
 {
@@ -168,15 +169,6 @@ static int cell(int *v)
     return i;
 }
 
-static int noise(unsigned x, unsigned y, int amount, int luma)
-{
-    uint32_t s = x * 0x9e3779b9u + y * 0x85ebca6bu + 0x31415927u;
-    s = (s ^ (s >> 16)) * 0x7feb352du;
-    s ^= s >> 15;
-    int n = (int)(s & 255) - (int)((s >> 8) & 255);
-    return n * amount * luma * (255 - luma) / (128 * 100 * 1024);
-}
-
 static inline void interpolate(const struct fl_table *t, int r, int g, int b,
                                uint8_t *dst)
 {
@@ -196,11 +188,10 @@ static inline void interpolate(const struct fl_table *t, int r, int g, int b,
     }
 }
 
-void fl_row(const struct fl_table *t, const uint8_t *src, uint8_t *dst,
-            unsigned x, unsigned y, unsigned count, int bgr)
+static void render(const struct fl_table *t, const uint8_t *src, uint8_t *dst,
+                   unsigned x, unsigned y, unsigned count, int bgr, int grain)
 {
-    /* The camera always uses the complete preset with zero grain. */
-    if (!bgr && t->strength == 100 && !t->grain)
+    if (!bgr && t->strength == 100 && !grain)
     {
         for (unsigned j = 0; j < count; j++, src += 3, dst += 3)
         {
@@ -218,7 +209,7 @@ void fl_row(const struct fl_table *t, const uint8_t *src, uint8_t *dst,
         uint8_t mapped[3];
         interpolate(t, r, g, b, mapped);
         int luma = (rgb[0] + 2 * rgb[1] + rgb[2]) / 4;
-        int n = t->grain ? noise(x + j, y, t->grain, luma) : 0;
+        int n = grain ? fl_noise(x + j, y, grain, luma) : 0;
         for (int c = 0; c < 3; c++)
         {
             int film = mapped[c] + n;
@@ -226,4 +217,15 @@ void fl_row(const struct fl_table *t, const uint8_t *src, uint8_t *dst,
             dst[bgr ? 2 - c : c] = clip((value + 50) / 100);
         }
     }
+}
+
+void fl_row(const struct fl_table *t, const uint8_t *src, uint8_t *dst,
+            unsigned x, unsigned y, unsigned count, int bgr)
+{
+    render(t, src, dst, x, y, count, bgr, t->grain);
+}
+
+void fl_color_rgb(const struct fl_table *t, uint8_t *rgb, unsigned count)
+{
+    render(t, rgb, rgb, 0, 0, count, 0, 0);
 }

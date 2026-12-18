@@ -12,7 +12,7 @@
 /* Only the DC coefficient of each 8x8 block is needed for the LCD. */
 struct fl_frame
 {
-    unsigned width, height, orientation;
+    unsigned width, height, orientation, iso;
     uint8_t rgb[FL_WIDTH * FL_HEIGHT * 3];
 };
 

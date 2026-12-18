@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "preview.h"
+#include "engine/grain.h"
 
 static unsigned chunks, percent;
 static uint8_t input[FL_CHUNK], output[FL_CHUNK];
@@ -40,7 +41,7 @@ int main(int argc, char **argv)
 {
     if (argc != 4) return 2;
     int style = atoi(argv[3]);
-    assert(!fl_build(&film, style, 100, 0, 0));
+    assert(!fl_build(&film, style, 100, 0, fl_default_grain(style)));
     FILE *src = fopen(argv[1], "rb");
     assert(src && !fseek(src, 0, SEEK_END));
     long size = ftell(src);

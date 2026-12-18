@@ -3,6 +3,7 @@
  * The JPEG sampling factors are preserved. No thumbnail is copied.
  */
 #include "preview.h"
+#include "engine/grain.h"
 #include <string.h>
 
 static const uint8_t zig[64] =
@@ -80,7 +81,7 @@ struct encoder
     struct fl_output *out;
     const struct fl_table *film;
     unsigned used, bits, pending;
-    int error, pred[3];
+    int error, pred[3], grain;
     struct code dc[2][12], ac[2][256];
     unsigned reciprocal[2][64];
     int samples[6][64], tmp[64], dct[64];
@@ -181,7 +182,7 @@ static void develop(struct encoder *e, const struct fl_mcu *m)
             *rgb++ = clip(luma + b);
         }
     }
-    fl_row(e->film, e->rgb, e->rgb, 0, 0, 64*n, 0);
+    fl_color_rgb(e->film, e->rgb, 64*n);
     rgb = e->rgb;
     for (unsigned i = 0; i < 64; i++)
     {
@@ -194,6 +195,10 @@ static void develop(struct encoder *e, const struct fl_mcu *m)
             int r = *rgb++, g = *rgb++, b = *rgb++;
             unsigned off = (t & sx) + ((t >> sx) << 3);
             int luma = (77*r + 150*g + 29*b + 128) >> 8;
+            /* RGB is grouped by shared chroma, not in scanline order. */
+            if (e->grain)
+                luma = fl_grain_luma(m->x + x + (t & sx),
+                                     m->y + y + (t >> sx), e->grain, luma);
             e->samples[k][j + off] = luma - 128;
             cb += 128*b - 43*r - 85*g;
             cr += 128*r - 107*g - 21*b;
@@ -300,6 +305,7 @@ static void write_exif(struct encoder *e, const struct fl_mcu *m)
 
 static void headers(struct encoder *e, const struct fl_mcu *m)
 {
+    e->grain = fl_camera_grain(e->film, m->meta.iso);
     word_out(e, 0xffd8);
     write_exif(e, m);
     word_out(e, 0xffdb);
@@ -440,8 +446,9 @@ static int consume(void *ctx, const struct fl_mcu *m)
 int fl_export(struct fl_input *in, void *decoder, void *encoder,
               const struct fl_table *table, struct fl_output *out)
 {
-    if (!encoder || !table || table->grain || !out ||
-        !out->buffer || !out->write) return 0;
+    if (!encoder || !table || (unsigned)table->grain > 100 ||
+        (unsigned)table->strength > 100 || !out || !out->buffer ||
+        !out->write) return 0;
     struct encoder *e = encoder;
     memset(e, 0, sizeof(*e));
     e->out = out;

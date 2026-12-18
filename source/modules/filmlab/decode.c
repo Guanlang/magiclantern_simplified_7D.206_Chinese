@@ -458,6 +458,7 @@ static int decode(struct fl_input *in, void *workspace, struct fl_frame *f,
         f->width = cols;
         f->height = rows;
         f->orientation = m->orientation;
+        f->iso = m->meta.iso;
     }
     unsigned count = 0, restart = 0;
     for (unsigned y = 0; y < rows; y += s->down)

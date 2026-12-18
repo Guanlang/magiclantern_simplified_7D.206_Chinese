@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "preview.h"
+#include "engine/grain.h"
 
 static struct fl_frame frame;
 static struct fl_screen screen;
@@ -44,6 +45,8 @@ static void test_file(const char *path)
     {
         assert(fl_preview(&frame, &screen, &table, i ? i - 1 : 0,
                           i ? 100 : 0, NULL));
+        if (i) assert(table.grain == fl_default_grain(i - 1));
+        else assert(!fl_camera_grain(&table, frame.iso));
         unsigned n = screen.width * screen.height / 2;
         assert(n && n <= FL_WIDTH * FL_HEIGHT / 2);
         for (unsigned j = 0; j < n; j++)

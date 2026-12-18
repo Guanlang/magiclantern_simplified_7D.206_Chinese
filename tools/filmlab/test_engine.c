@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "film.h"
+#include "grain.h"
 
 static struct fl_table table;
 
@@ -114,6 +115,56 @@ static void test_direct(void)
     }
 }
 
+static void test_grain(void)
+{
+    assert(fl_default_grain(-1) == 0 && fl_default_grain(FL_COUNT) == 0);
+    assert(fl_default_grain(FL_ACROS) > fl_default_grain(FL_PORTRA_400));
+    assert(fl_default_grain(FL_GOLD_200) > fl_default_grain(FL_VELVIA_50));
+    for (int look = 0; look < FL_COUNT; look++)
+    {
+        int base = fl_default_grain(look);
+        assert(base > 0 && base <= 100);
+        assert(!fl_build(&table, look, 100, 0, base));
+        assert(fl_camera_grain(&table, 0) == base);
+        assert(fl_camera_grain(&table, 200) == base);
+        int last = base;
+        for (unsigned iso = 400; iso <= 3200; iso *= 2)
+        {
+            int amount = fl_camera_grain(&table, iso);
+            assert(amount < last && amount >= 0);
+            last = amount;
+        }
+        assert(!last);
+        uint8_t a[3] = {100, 130, 154}, b[3] = {100, 130, 154};
+        fl_color_rgb(&table, a, 1);
+        assert(!fl_build(&table, look, 100, 0, 0));
+        fl_row(&table, b, b, 0, 0, 1, 0);
+        assert(!memcmp(a, b, sizeof(a)));
+        assert(!fl_build(&table, look, 0, 0, base));
+        assert(!fl_camera_grain(&table, 100));
+    }
+
+    int sum = 0, changed = 0, repeated = 0;
+    for (unsigned y = 0; y < 64; y++)
+    {
+        for (unsigned x = 0; x < 64; x++)
+        {
+            assert(fl_grain_luma(x, y, 100, 0) == 0);
+            assert(fl_grain_luma(x, y, 100, 255) == 255);
+            int v = fl_grain_luma(x, y, 22, 128);
+            assert(v == fl_grain_luma(x, y, 22, 128));
+            sum += v - 128;
+            changed += v != 128;
+            repeated += v == fl_grain_luma(x + 16, y, 22, 128);
+        }
+    }
+    assert(sum > -512 && sum < 512);
+    assert(changed > 2048 && repeated < 2048);
+    for (int y = 0; y < 256; y++)
+        for (unsigned x = 0; x < 256; x++)
+            assert((unsigned)fl_grain_luma(x, y, 100, y) <= 255);
+}
+
 int main(void)
 {
     assert(fl_build(NULL, 0, 100, 0, 0));
@@ -126,6 +177,7 @@ int main(void)
     test_rows();
     test_cube();
     test_direct();
+    test_grain();
     printf("FilmLab tests passed. Table: %u bytes\n", (unsigned)sizeof(table));
     return 0;
 }
