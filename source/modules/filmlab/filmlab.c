@@ -19,7 +19,7 @@ static const char *const looks[] =
     "Classic Chrome", "Classic Negative", "Velvia", "Acros"
 };
 
-static volatile int active, running, backend;
+static volatile int active, running, backend, closing;
 static volatile unsigned last_draw;
 static volatile int step, look, original;
 static struct semaphore *lock;
@@ -125,17 +125,46 @@ static int load(const char *dir, const char *name, struct fl_frame *frame)
     uint32_t size;
     if (FIO_GetFileSize(path, &size) || !size || size > 64u * 1024 * 1024)
         return 0;
-    FILE *file = FIO_OpenFile(path, O_RDONLY | O_SYNC);
-    if (!file || IS_ERROR(file)) return 0;
-
     void *workspace = tmp_malloc(fl_workspace_size());
     uint8_t *buffer = fio_malloc(FL_CHUNK);
-    struct fl_input input = { file, read_chunk, size, buffer };
-    int ok = fl_decode(&input, workspace, frame);
+    int ok = 0;
+    if (workspace && buffer && !cancelled())
+    {
+        FILE *file = FIO_OpenFile(path, O_RDONLY | O_SYNC);
+        if (file && !IS_ERROR(file))
+        {
+            struct fl_input input = { file, read_chunk, size, buffer };
+            ok = fl_decode(&input, workspace, frame);
+            FIO_CloseFile(file);
+        }
+    }
     if (buffer) fio_free(buffer);
     if (workspace) tmp_free(workspace);
-    FIO_CloseFile(file);
     return ok;
+}
+
+/* menu_request_image_backend borrows Canon PLAY behind the ML menu.
+ * Closing just our entry leaves that dialog active. Ask ML to close its
+ * menu only after all reads, drawing and memory releases have finished.
+ * Never send a synthetic PLAY or ERASE event to Canon. */
+static void finish_preview(void)
+{
+    backend = 0;
+    if (closing && !unavailable() && gui_menu_shown() &&
+        is_menu_entry_selected("Shoot", TITLE))
+    {
+        gui_stop_menu();
+    }
+    unsigned start = get_ms_clock();
+    while (closing && !unavailable() &&
+           (gui_menu_shown() || is_play_mode()) &&
+           (unsigned)get_ms_clock() - start < 1500u)
+    {
+        msleep(20);
+    }
+    closing = 0;
+    running = 0;
+    if (gui_menu_shown() && !ml_shutdown_requested) menu_redraw();
 }
 
 static void preview_task(void *unused)
@@ -224,15 +253,14 @@ done:
     if (frame) tmp_free(frame);
     if (out) tmp_free(out);
     if (table) tmp_free(table);
-    running = 0;
-    if (gui_menu_shown() && !ml_shutdown_requested) menu_redraw();
+    finish_preview();
 }
 
 static MENU_SELECT_FUNC(start_preview)
 {
     if (running || unavailable() || !gui_menu_shown() ||
         !is_menu_entry_selected("Shoot", TITLE)) return;
-    backend = original = 0;
+    closing = backend = original = 0;
     step = -1;
     last_draw = get_ms_clock();
     running = active = 1;
@@ -246,6 +274,15 @@ static MENU_SELECT_FUNC(start_preview)
 
 static unsigned int keys(unsigned int key)
 {
+    /* During teardown a second press must not reach the underlying photo.
+     * Do not block the shutter, shutdown or unrelated system events. */
+    if (running && !active)
+    {
+        if (key == MODULE_KEY_PLAY || key == MODULE_KEY_TRASH ||
+            key == MODULE_KEY_PRESS_SET || key == MODULE_KEY_UNPRESS_SET ||
+            key == MODULE_KEY_MENU) return 0;
+        return 1;
+    }
     if (!active) return 1;
     if (!gui_menu_shown() || unavailable() ||
         !is_menu_entry_selected("Shoot", TITLE))
@@ -278,6 +315,9 @@ static unsigned int keys(unsigned int key)
             break;
         case MODULE_KEY_MENU:
         case MODULE_KEY_PRESS_SET:
+        case MODULE_KEY_PLAY:
+        case MODULE_KEY_TRASH:
+            closing = 1;
             active = 0;
             break;
         case MODULE_KEY_UNPRESS_SET:
@@ -287,8 +327,6 @@ static unsigned int keys(unsigned int key)
             return 0;
         case MODULE_KEY_PRESS_HALFSHUTTER:
         case MODULE_KEY_PRESS_FULLSHUTTER:
-        case MODULE_KEY_TRASH:
-        case MODULE_KEY_PLAY:
         case MODULE_KEY_LV:
             active = 0;
             return 1;
@@ -332,6 +370,14 @@ static MENU_UPDATE_FUNC(show_preview)
                          "Use Shoot on rear LCD outside LiveView.");
         return;
     }
+    if (closing)
+    {
+        info->custom_drawing = CUSTOM_DRAW_THIS_MENU;
+        bmp_fill(COLOR_BLACK, 0, 0, 720, 480);
+        bmp_printf(FONT_MED, 80, 220, "%s",
+                   menu_translate("Closing FilmLab..."));
+        return;
+    }
     if (!active) return;
     last_draw = get_ms_clock();
     info->custom_drawing = CUSTOM_DRAW_THIS_MENU;
@@ -354,11 +400,12 @@ static MENU_UPDATE_FUNC(show_preview)
     if (!status && !paint(published)) status = "Playback unavailable";
     if (status)
         bmp_printf(FONT_MED, 80, 220, "%s", menu_translate(status));
-    bmp_printf(FONT_MED, 14, 0, "FilmLab   %s", current);
+    /* The remaining ML tabs are painted after this callback, from x~370. */
+    bmp_printf(FONT_MED, 12, 0, "%s", current);
     if (published)
     {
         const char *style = shown_original ? "Original" : looks[shown_look];
-        bmp_printf(FONT_MED, 410, 0, "%s", menu_translate(style));
+        bmp_printf(FONT_MED, 194, 0, "%s", menu_translate(style));
     }
     give_semaphore(lock);
     const char *hint = "Up/down: file  Left/right: film  INFO: A/B  SET: exit";
