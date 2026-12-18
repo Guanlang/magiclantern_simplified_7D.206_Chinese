@@ -14,10 +14,15 @@
 
 **[使用手册](manual.md)** 
 
+## FilmLab 胶片暗房（Windows 实验版）
+
+用普通 JPG 或 CR2 预览四种原创胶片配方，调整强度、曝光和颗粒，另存全尺寸 JPG 或对比图。详见 [操作与构建说明](tools/filmlab/README.md)。目前只在电脑上运行，机身固件包不含此功能。
+
 ## 项目结构
 
 ```text
 仓库根目录/
+├── tools/filmlab/                      # Windows 胶片暗房、命令行和测试
 ├── manual.md                           # 7D 拍照设置、实时取景标记和后期处理
 ├── magiclantern-7D.206-zh-CN--test.zip  # 用于 CF 卡启动的测试包
 └── source/
@@ -28,6 +33,7 @@
     │   ├── 7D.203/                     # 2.0.3 平台，部分头文件由 2.0.6 复用
     │   └── 7D_MASTER.203/              # 2.0.3 的主 DIGIC 代码
     ├── modules/                        # RAW 录像、裁切等可选模块
+    │   └── filmlab/engine/             # 独立 C 调色引擎，尚未接入机身
     ├── scripts/                        # 相机端 Lua 脚本
     ├── data/
     │   ├── localization/

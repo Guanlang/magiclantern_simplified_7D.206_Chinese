@@ -32,6 +32,7 @@ tags
 *.i
 *.log
 *.pyc
+/tools/filmlab/build/
 build_tools/xor_chk
 docs/html
 docs/latex
