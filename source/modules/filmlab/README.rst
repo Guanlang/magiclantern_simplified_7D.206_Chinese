@@ -1,19 +1,19 @@
 FilmLab
 ========
 
-Read-only film preview for the EOS 7D 2.0.6 rear LCD.
+Film presets and JPEG export for the EOS 7D 2.0.6 rear LCD.
 Select FilmLab in Shoot outside Live View.
 Preview JPG or CR2 in the current folder. For a RAW+JPG pair
 only the CR2 is opened. Both files count as one photo.
 
 * Up/down or rear wheel changes photo after the current read.
 * Left/right or front wheel changes film.
-* INFO toggles the original. SET or MENU closes the ML menu.
-* PLAY or ERASE only exits. Wait for standby before using PLAY.
+* INFO compares the original. SET or MENU exits the preview.
+* Q then SET saves a new JPG to FILMLAB at card root.
+* MENU cancels export. Wait for the result before removing CF.
 
-Back up both originals. Test deletion with disposable shots.
-No saving, erasing, raw development or Dual ISO merging.
+Use a backed-up card. No raw development or Dual ISO merging.
 
 :Authors: FilmLab contributors
 :License: GPL
-:Summary: Four film looks for JPG and CR2 previews.
+:Summary: Four film looks and full-size JPG export.

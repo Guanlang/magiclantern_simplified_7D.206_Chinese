@@ -12,8 +12,60 @@
       "translation": "正在退出胶片暗房..."
     },
     {
-      "source": "RAW+JPG uses the CR2 preview. Single JPG supported.",
-      "translation": "RAW+JPG 仅读 CR2 内置预览，也支持单独的 JPG。"
+      "source": "Choose a film. Press Q then SET to save a new JPG.",
+      "translation": "选好胶片后按 Q，再按 SET 另存新 JPG。"
+    },
+    {
+      "source": "Up/down: photo  L/R: film  INFO: A/B  Q: save  SET: exit",
+      "translation": "上下选片 左右胶片 INFO对比 Q保存 SET退出"
+    },
+    {
+      "source": "Save new JPG?  SET: save  MENU: back",
+      "translation": "另存新 JPG?  SET 保存  MENU 返回"
+    },
+    {
+      "source": "Cancelling...",
+      "translation": "正在取消..."
+    },
+    {
+      "source": "Saving JPG...",
+      "translation": "正在保存 JPG..."
+    },
+    {
+      "source": "MENU: cancel. Keep card and battery in place.",
+      "translation": "MENU 取消  请勿取卡或取出电池"
+    },
+    {
+      "source": "Saved",
+      "translation": "已保存"
+    },
+    {
+      "source": "SET: back to preview",
+      "translation": "SET 返回预览"
+    },
+    {
+      "source": "Not enough room for export",
+      "translation": "请在 CF 卡上保留至少 64 MB 可用空间"
+    },
+    {
+      "source": "Cannot create new JPG",
+      "translation": "无法新建 JPG，请检查 FILMLAB 目录"
+    },
+    {
+      "source": "JPG write failed",
+      "translation": "写卡失败，请检查 CF 卡"
+    },
+    {
+      "source": "JPG export failed",
+      "translation": "导出或校验失败，请检查 CF 卡"
+    },
+    {
+      "source": "Check incomplete JPG in FILMLAB",
+      "translation": "请检查 FILMLAB 目录中的不完整 JPG"
+    },
+    {
+      "source": "Export cancelled",
+      "translation": "已取消保存"
     },
     {
       "source": "Use Shoot on rear LCD outside LiveView.",
@@ -72,8 +124,8 @@
       "translation": "上下选片  左右胶片  INFO 原图  SET 退出"
     },
     {
-      "source": "Four film looks for JPG and CR2 previews.",
-      "translation": "为 JPG 和 CR2 预览四种胶片效果。"
+      "source": "Four film looks and full-size JPG export.",
+      "translation": "预览四种胶片效果，另存原尺寸 JPG。"
     },
     {
       "source": "10 dB",

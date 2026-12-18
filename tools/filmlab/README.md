@@ -60,6 +60,13 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl "$fl/engine/film.c" "$fl/decode.c"
 
 `test_photos.c` 覆盖 720 种目录排列，检查机内版按主文件名合并 RAW+JPG、优先选择 CR2、单独 JPG、双向切换和首尾循环。佳能回放删除需要在实机上另行验证。
 
+以下测试运行与机内相同的 JPEG 解码、滤镜和编码代码。传入一个全新的输出路径，末尾的 0 至 3 分别表示经典正片、经典负片、鲜艳反转片、银盐黑白。请保持断言开启。测试先模拟取消、写入失败和截断输入，再导出完整 JPG。另用独立看图软件核对成片尺寸与竖拍方向。
+
+```powershell
+gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl "$fl/engine/film.c" "$fl/decode.c" "$fl/jpeg.c" tools/filmlab/test_export.c -o test_export.exe
+.\test_export.exe "D:\Photos\IMG_0001.CR2" ".\CN000101.JPG" 1
+```
+
 在 `source/modules/filmlab/engine/film.c` 的 `recipes` 中调整九点曲线、色度混合矩阵和阴影、高光偏移。重新编译后用相同输入和参数比较。引擎只需一份约 15 KB 的状态，按行处理 RGB/BGR。桌面程序仍会在内存中保留整图。
 
 `test_engine.c` 覆盖曝光单调性、零强度、边界色、不同配方、黑白通道、RGB/BGR 顺序和分段处理一致性。修改后另用横拍和竖拍的同名 CR2、JPG 检查方向、色彩、文件尺寸和重名保护。

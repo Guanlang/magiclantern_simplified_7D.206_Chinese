@@ -10,6 +10,7 @@
 #include <propvalues.h>
 #include "preview.h"
 #include "photos.h"
+#include "save.h"
 
 #define TITLE "FilmLab"
 #define LIMIT_MS 30000u
@@ -29,6 +30,12 @@ static char current[FL_NAME_SIZE];
 static int shown_look, shown_original;
 static unsigned started;
 
+enum { BROWSE, CONFIRM_COPY, REQUEST_COPY, WRITING_COPY, COPY_RESULT };
+static volatile int copy_state, can_save, abort_copy;
+static volatile unsigned percent;
+static const char *copy_error;
+static char saved[FL_NAME_SIZE];
+
 static int unavailable(void)
 {
     /* The private RCA state is not exported in 7D_206.sym. */
@@ -47,10 +54,38 @@ static int cancelled(void)
     return stopped() || step != 0;
 }
 
+static int stop_copy(void)
+{
+    return abort_copy || stopped() || !is_play_mode();
+}
+
+static void copy_progress(unsigned value)
+{
+    percent = value;
+    menu_redraw();
+}
+
+static void save_copy(const char *dir, const char *name, int style,
+                      const struct fl_table *table)
+{
+    struct fl_job job = { dir, name, style, table, stop_copy, copy_progress,
+                          {0} };
+    copy_state = WRITING_COPY;
+    menu_redraw();
+    const char *error = fl_save(&job);
+    take_semaphore(lock, 0);
+    memcpy(saved, job.saved, sizeof(saved));
+    copy_error = error;
+    copy_state = COPY_RESULT;
+    give_semaphore(lock);
+    if (active) menu_redraw();
+}
+
 static void publish(struct fl_screen *picture, const char *name,
                     const char *status, int style, int before)
 {
     take_semaphore(lock, 0);
+    can_save = 0;
     published = picture;
     message = status;
     snprintf(current, sizeof(current), "%s", name);
@@ -183,6 +218,14 @@ static void preview_task(void *unused)
     }
     while (!stopped())
     {
+        if (copy_state == REQUEST_COPY)
+        {
+            if (ready && !original && !step && last_style == look &&
+                last_before == 0 && !strcmp(loaded, name))
+                save_copy(dir, loaded, last_style, table);
+            else copy_state = BROWSE;
+            continue;
+        }
         int direction = step;
         if (direction)
         {
@@ -254,6 +297,8 @@ static MENU_SELECT_FUNC(start_preview)
     if (running || unavailable() || !gui_menu_shown() ||
         !is_menu_entry_selected("Shoot", TITLE)) return;
     closing = backend = original = 0;
+    copy_state = BROWSE;
+    can_save = abort_copy = 0;
     step = -1;
     last_draw = get_ms_clock();
     running = active = 1;
@@ -282,6 +327,51 @@ static unsigned int keys(unsigned int key)
     {
         active = 0;
         return 1;
+    }
+    if (copy_state != BROWSE)
+    {
+        switch (key)
+        {
+            case MODULE_KEY_MENU:
+            case MODULE_KEY_PLAY:
+            case MODULE_KEY_TRASH:
+                if (copy_state == WRITING_COPY ||
+                    copy_state == REQUEST_COPY) abort_copy = 1;
+                else copy_state = BROWSE;
+                break;
+            case MODULE_KEY_PRESS_SET:
+                if (copy_state == CONFIRM_COPY)
+                {
+                    percent = 0;
+                    abort_copy = can_save = 0;
+                    copy_state = REQUEST_COPY;
+                }
+                else if (copy_state == COPY_RESULT) copy_state = BROWSE;
+                break;
+            case MODULE_KEY_PRESS_HALFSHUTTER:
+            case MODULE_KEY_PRESS_FULLSHUTTER:
+            case MODULE_KEY_LV:
+                active = 0;
+                return 1;
+            case MODULE_KEY_UNPRESS_SET:
+            case MODULE_KEY_Q:
+            case MODULE_KEY_INFO:
+            case MODULE_KEY_JOY_CENTER:
+            case MODULE_KEY_WHEEL_LEFT:
+            case MODULE_KEY_WHEEL_RIGHT:
+            case MODULE_KEY_WHEEL_UP:
+            case MODULE_KEY_WHEEL_DOWN:
+            case MODULE_KEY_PRESS_LEFT:
+            case MODULE_KEY_PRESS_RIGHT:
+            case MODULE_KEY_PRESS_UP:
+            case MODULE_KEY_PRESS_DOWN:
+            case MODULE_KEY_UNPRESS_UDLR:
+                return 0;
+            default:
+                return 1;
+        }
+        menu_redraw();
+        return 0;
     }
     switch (key)
     {
@@ -313,9 +403,12 @@ static unsigned int keys(unsigned int key)
             closing = 1;
             active = 0;
             break;
+        case MODULE_KEY_Q:
+            if (can_save && !original && !step && shown_look == look)
+                copy_state = CONFIRM_COPY;
+            break;
         case MODULE_KEY_UNPRESS_SET:
         case MODULE_KEY_UNPRESS_UDLR:
-        case MODULE_KEY_Q:
         case MODULE_KEY_JOY_CENTER:
             return 0;
         case MODULE_KEY_PRESS_HALFSHUTTER:
@@ -326,6 +419,7 @@ static unsigned int keys(unsigned int key)
         default:
             return 1;
     }
+    can_save = 0;
     menu_redraw();
     return 0;
 }
@@ -388,10 +482,14 @@ static MENU_UPDATE_FUNC(show_preview)
         info->custom_drawing = CUSTOM_DRAW_DO_NOT_DRAW;
         return;
     }
+    int state = copy_state;
     const char *status = message;
     if (step && current[0] && !published) status = "Switching photo...";
     if (!status && (!published || !ok)) status = "Waiting for playback...";
-    if (!status && !paint(published)) status = "Playback unavailable";
+    if (!status && state != WRITING_COPY && state != REQUEST_COPY &&
+        !paint(published)) status = "Playback unavailable";
+    can_save = state == BROWSE && !status && !step && !original &&
+               !shown_original && shown_look == look;
     if (status)
         bmp_printf(FONT_MED, 80, 220, "%s", menu_translate(status));
     /* The remaining ML tabs are painted after this callback, from x~370. */
@@ -401,8 +499,31 @@ static MENU_UPDATE_FUNC(show_preview)
         const char *style = shown_original ? "Original" : looks[shown_look];
         bmp_printf(FONT_MED, 194, 0, "%s", menu_translate(style));
     }
-    give_semaphore(lock);
     const char *hint = "Up/down: photo  Left/right: film  INFO: A/B  SET: exit";
+    if (can_save)
+        hint = "Up/down: photo  L/R: film  INFO: A/B  Q: save  SET: exit";
+    if (state == CONFIRM_COPY)
+        hint = "Save new JPG?  SET: save  MENU: back";
+    if (state == WRITING_COPY || state == REQUEST_COPY)
+    {
+        const char *text = abort_copy ? "Cancelling..." : "Saving JPG...";
+        bmp_printf(FONT_MED, 110, 206, "%s  %d%%",
+                   menu_translate(text), (int)percent);
+        bmp_fill(COLOR_WHITE, 110, 250, 500, 4);
+        if (percent) bmp_fill(COLOR_GREEN1, 110, 248, percent * 5, 8);
+        hint = "MENU: cancel. Keep card and battery in place.";
+    }
+    if (state == COPY_RESULT)
+    {
+        bmp_fill(COLOR_BLACK, 0, 205, 720, 60);
+        if (copy_error)
+            bmp_printf(FONT_MED, 45, 220, "%s", menu_translate(copy_error));
+        else
+            bmp_printf(FONT_MED, 45, 220, "%s  FILMLAB/%s",
+                       menu_translate("Saved"), saved);
+        hint = "SET: back to preview";
+    }
+    give_semaphore(lock);
     bmp_printf(FONT_MED, 12, 457, "%s", menu_translate(hint));
 }
 
@@ -412,7 +533,7 @@ static struct menu_entry film_menu[] =
         .name = TITLE,
         .select = start_preview,
         .update = show_preview,
-        .help = "RAW+JPG uses the CR2 preview. Single JPG supported.",
+        .help = "Choose a film. Press Q then SET to save a new JPG.",
     }
 };
 

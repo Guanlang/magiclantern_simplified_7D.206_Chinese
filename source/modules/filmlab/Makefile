@@ -1,6 +1,7 @@
 MODULE_NAME = filmlab
 MODULE_OBJS = $(BUILD_DIR)/filmlab.o $(BUILD_DIR)/decode.o \
-              $(BUILD_DIR)/display.o $(BUILD_DIR)/film.o
+              $(BUILD_DIR)/display.o $(BUILD_DIR)/film.o \
+              $(BUILD_DIR)/jpeg.o $(BUILD_DIR)/save.o
 TOP_DIR = ../..
 
 include $(TOP_DIR)/modules/Makefile

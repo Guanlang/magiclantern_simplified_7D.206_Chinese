@@ -28,6 +28,31 @@ struct fl_input
 unsigned fl_workspace_size(void);
 int fl_decode(struct fl_input *in, void *workspace, struct fl_frame *frame);
 
+/* One JPEG minimum coded unit. Components are Y blocks, Cb, Cr.
+ * Coefficients are dequantized, in JPEG zigzag order. */
+struct fl_mcu
+{
+    unsigned width, height, orientation, across, down, x, y;
+    int16_t blocks[6][64];
+};
+
+typedef int (*fl_consumer)(void *ctx, const struct fl_mcu *mcu);
+int fl_decode_mcus(struct fl_input *in, void *workspace,
+                   fl_consumer consume, void *ctx);
+
+/* The encoder shares neither the LCD preview nor its reduced resolution. */
+struct fl_output
+{
+    void *context;
+    int (*write)(void *ctx, const uint8_t *buffer, unsigned size);
+    int (*progress)(void *ctx, unsigned percent);
+    uint8_t *buffer;  /* FL_CHUNK bytes */
+};
+
+unsigned fl_encoder_size(void);
+int fl_export(struct fl_input *in, void *decoder, void *encoder,
+              const struct fl_table *table, struct fl_output *out);
+
 /* Display pixels are pairs of UYVY, with signed chroma on DIGIC 4. */
 struct fl_screen
 {

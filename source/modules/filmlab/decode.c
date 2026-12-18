@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * EOS 7D baseline JPEG preview. Canon CR2 IFD0 points to an independent
+ * EOS 7D baseline JPEG reader. Canon CR2 IFD0 points to an independent
  * JPEG, not the lossless raw strip. Never seek outside the selected strip.
  * Huffman fast path follows the approach used by silent/lj92-preview.h.
  */
@@ -20,8 +20,10 @@ struct stream
     unsigned pos, end, remaining, bits;
     int available, marker;
     struct huffman tables[4];
-    int quant[4], qt[3], dc[3], ac[3], pred[3];
+    uint8_t quant[4][64];
+    int qt[3], dc[3], ac[3], pred[3];
     unsigned across, down, interval;
+    struct fl_mcu mcu;
 };
 
 unsigned fl_workspace_size(void)
@@ -78,7 +80,7 @@ static unsigned le32(const uint8_t *p)
 }
 
 /* Only inspect IFD0 in the first chunk, never chase arbitrary tag chains. */
-static int locate(struct stream *s, struct fl_frame *frame)
+static int locate(struct stream *s, struct fl_mcu *frame)
 {
     if (!refill(s) || s->end < 20) return 0;
     const uint8_t *p = s->in->buffer;
@@ -169,7 +171,7 @@ static int marker(struct stream *s)
     return m;
 }
 
-static int header(struct stream *s, struct fl_frame *f)
+static int header(struct stream *s, struct fl_mcu *f)
 {
     if (word_in(s) != 0xffd8) return 0;
     for (int segment = 0; segment < 128; segment++)
@@ -184,8 +186,8 @@ static int header(struct stream *s, struct fl_frame *f)
             int w = word_in(s);
             if (w < 16 || h < 16 || w > FL_WIDTH * 8 ||
                 h > FL_HEIGHT * 8 || byte_in(s) != 3) return 0;
-            f->width = (w + 7) / 8;
-            f->height = (h + 7) / 8;
+            f->width = w;
+            f->height = h;
             for (int c = 0; c < 3; c++)
             {
                 if (byte_in(s) != c + 1) return 0;
@@ -208,9 +210,13 @@ static int header(struct stream *s, struct fl_frame *f)
             for (; len > 0; len -= 65)
             {
                 int id = byte_in(s);
-                int dc = byte_in(s);
-                if (id < 0 || id > 3 || dc < 1 || !skip(s, 63)) return 0;
-                s->quant[id] = dc;
+                if (id < 0 || id > 3) return 0;
+                for (int k = 0; k < 64; k++)
+                {
+                    int q = byte_in(s);
+                    if (q < 1) return 0;
+                    s->quant[id][k] = q;
+                }
             }
         }
         else if (m == 0xc4)
@@ -228,7 +234,8 @@ static int header(struct stream *s, struct fl_frame *f)
             if (!s->across || len != 10 || byte_in(s) != 3) return 0;
             for (int c = 0; c < 3; c++)
             {
-                if (byte_in(s) != c + 1 || !s->quant[s->qt[c]]) return 0;
+                if (byte_in(s) != c + 1 || !s->quant[s->qt[c]][0])
+                    return 0;
                 int id = byte_in(s);
                 if (id < 0 || (id & ~0x11)) return 0;
                 s->dc[c] = id >> 4;
@@ -300,7 +307,7 @@ static int symbol(struct stream *s, const struct huffman *h)
     return -1;
 }
 
-static int block(struct stream *s, int c, int *mean)
+static int block(struct stream *s, int c, int *mean, int16_t *coeff)
 {
     int n = symbol(s, &s->tables[s->dc[c]]);
     if (n < 0 || n > 11) return 0;
@@ -309,9 +316,17 @@ static int block(struct stream *s, int c, int *mean)
     if (n && diff < (1 << (n - 1))) diff -= (1 << n) - 1;
     s->pred[c] += diff;
     if (s->pred[c] < -2048 || s->pred[c] > 2047) return 0;
-    *mean = (s->pred[c] * s->quant[s->qt[c]] + 4) >> 3;
+    const uint8_t *q = s->quant[s->qt[c]];
+    int dc = s->pred[c] * q[0];
+    *mean = (dc + 4) >> 3;
+    if (coeff)
+    {
+        if (dc < -2048 || dc > 2047) return 0;
+        memset(coeff, 0, 64 * sizeof(*coeff));
+        coeff[0] = dc;
+    }
 
-    /* Consume AC runs without an IDCT or a full-size coefficient buffer. */
+    /* Preview still skips the AC values entirely. */
     for (int k = 1; k < 64;)
     {
         int code = symbol(s, &s->tables[s->ac[c]]);
@@ -319,8 +334,16 @@ static int block(struct stream *s, int c, int *mean)
         if (code < 0) return 0;
         n = code & 15;
         k += (code >> 4) + 1;
-        if (k > 64 || n > 10 || (!n && code != 240) ||
-            bits(s, n) < 0) return 0;
+        if (k > 64 || n > 10 || (!n && code != 240)) return 0;
+        int v = bits(s, n);
+        if (v < 0) return 0;
+        if (coeff && n)
+        {
+            if (v < (1 << (n - 1))) v -= (1 << n) - 1;
+            v *= q[k - 1];
+            if (v < -2048 || v > 2047) return 0;
+            coeff[k - 1] = v;
+        }
     }
     return 1;
 }
@@ -339,20 +362,31 @@ static int boundary(struct stream *s, int expected)
     return m == expected;
 }
 
-int fl_decode(struct fl_input *in, void *workspace, struct fl_frame *f)
+static int decode(struct fl_input *in, void *workspace, struct fl_frame *f,
+                  fl_consumer consume, void *ctx)
 {
-    if (!in || !in->buffer || !in->read || !workspace || !f) return 0;
+    if (!in || !in->buffer || !in->read || !workspace) return 0;
     struct stream *s = workspace;
     memset(s, 0, sizeof(*s));
     s->in = in;
     s->remaining = in->size;
-    if (!locate(s, f) || !header(s, f)) return 0;
-    if (f->orientation != 1 && f->orientation != 3 &&
-        f->orientation != 6 && f->orientation != 8) return 0;
-    unsigned count = 0, restart = 0;
-    for (unsigned y = 0; y < f->height; y += s->down)
+    struct fl_mcu *m = &s->mcu;
+    if (!locate(s, m) || !header(s, m)) return 0;
+    if (m->orientation != 1 && m->orientation != 3 &&
+        m->orientation != 6 && m->orientation != 8) return 0;
+    m->across = s->across;
+    m->down = s->down;
+    unsigned cols = (m->width + 7) / 8, rows = (m->height + 7) / 8;
+    if (f)
     {
-        for (unsigned x = 0; x < f->width; x += s->across)
+        f->width = cols;
+        f->height = rows;
+        f->orientation = m->orientation;
+    }
+    unsigned count = 0, restart = 0;
+    for (unsigned y = 0; y < rows; y += s->down)
+    {
+        for (unsigned x = 0; x < cols; x += s->across)
         {
             if (s->interval && count == s->interval)
             {
@@ -364,9 +398,18 @@ int fl_decode(struct fl_input *in, void *workspace, struct fl_frame *f)
             unsigned n = s->across * s->down;
             for (unsigned k = 0; k < n; k++)
             {
-                if (!block(s, 0, &luma[k])) return 0;
+                if (!block(s, 0, &luma[k], consume ? m->blocks[k] : NULL))
+                    return 0;
             }
-            if (!block(s, 1, &u) || !block(s, 2, &v)) return 0;
+            if (!block(s, 1, &u, consume ? m->blocks[n] : NULL) ||
+                !block(s, 2, &v, consume ? m->blocks[n+1] : NULL)) return 0;
+            if (consume)
+            {
+                m->x = x * 8;
+                m->y = y * 8;
+                if (!consume(ctx, m)) return 0;
+                continue;
+            }
             for (unsigned k = 0; k < n; k++)
             {
                 unsigned i = x + (k & (s->across - 1));
@@ -381,4 +424,15 @@ int fl_decode(struct fl_input *in, void *workspace, struct fl_frame *f)
         }
     }
     return boundary(s, 0xd9);
+}
+
+int fl_decode(struct fl_input *in, void *workspace, struct fl_frame *f)
+{
+    return f && decode(in, workspace, f, NULL, NULL);
+}
+
+int fl_decode_mcus(struct fl_input *in, void *workspace,
+                   fl_consumer consume, void *ctx)
+{
+    return consume && decode(in, workspace, NULL, consume, ctx);
 }
