@@ -17,12 +17,36 @@
 
 static const char *const looks[] =
 {
-    "Classic Chrome", "Classic Negative", "Velvia", "Acros"
+    "Classic Chrome",
+    "Classic Negative",
+    "Velvia",
+    "Acros",
+    "Velvia 50",
+    "Kodak Gold 200",
+    "Japanese Air",
+    "REALA ACE",
+    "ASTIA",
+    "Portra 400"
+};
+
+static const char *const notes[] =
+{
+    "Muted, cool shadows",
+    "Cool shadows, warm light",
+    "Vivid landscapes",
+    "Deep monochrome",
+    "Rich greens, deep blues",
+    "Golden sunlight",
+    "Light, airy pastels",
+    "Neutral daylight",
+    "Soft skin, vivid blues",
+    "Warm, gentle portraits"
 };
 
 static volatile int active, running, backend, closing;
 static volatile unsigned last_draw;
 static volatile int step, look, original;
+static volatile int cursor, selected, album, switch_album;
 static struct semaphore *lock;
 static struct fl_screen *published;
 static const char *message;
@@ -30,9 +54,11 @@ static char current[FL_NAME_SIZE];
 static int shown_look, shown_original;
 static unsigned started;
 
-enum { BROWSE, CONFIRM_COPY, REQUEST_COPY, WRITING_COPY, COPY_RESULT };
+enum { BROWSE, PICK_FILM, CONFIRM_COPY, REQUEST_COPY, WRITING_COPY,
+       COPY_RESULT };
 static volatile int copy_state, can_save, abort_copy;
-static volatile unsigned percent;
+static volatile unsigned percent, copy_start;
+static unsigned copy_seconds;
 static const char *copy_error;
 static char saved[FL_NAME_SIZE];
 
@@ -51,7 +77,7 @@ static int stopped(void)
 
 static int cancelled(void)
 {
-    return stopped() || step != 0;
+    return stopped() || step != 0 || switch_album;
 }
 
 static int stop_copy(void)
@@ -74,6 +100,7 @@ static void save_copy(const char *dir, const char *name, int style,
     menu_redraw();
     const char *error = fl_save(&job);
     take_semaphore(lock, 0);
+    copy_seconds = ((unsigned)get_ms_clock() - copy_start) / 1000;
     memcpy(saved, job.saved, sizeof(saved));
     copy_error = error;
     copy_state = COPY_RESULT;
@@ -96,7 +123,8 @@ static void publish(struct fl_screen *picture, const char *name,
 }
 
 /* Resolve pairs before opening anything. Never open the companion JPG. */
-static int choose(const char *dir, char *name, int direction)
+static int choose(const char *dir, char *name, int direction,
+                  const char *prefer)
 {
     struct fio_file *file = alloc_fio_file();
     if (!file) return 0;
@@ -107,6 +135,7 @@ static int choose(const char *dir, char *name, int direction)
         return 0;
     }
     struct fl_choices choices = {0};
+    char match[FL_NAME_SIZE] = "";
     unsigned n = 0;
     do
     {
@@ -116,14 +145,23 @@ static int choose(const char *dir, char *name, int direction)
             break;
         }
         struct file_info item = convert_fio_file_info(file);
-        if (!(item.mode & (ATTR_DIRECTORY | ATTR_HIDDEN | ATTR_SYSTEM)))
+        if (!(item.mode & (ATTR_DIRECTORY | ATTR_HIDDEN | ATTR_SYSTEM)) &&
+            (!album || fl_is_copy(item.name)))
+        {
+            /* Returning from the album must still prefer a paired CR2,
+             * even if the old selection was a standalone JPG. */
+            if (prefer && *prefer && fl_supported(item.name) &&
+                !fl_stem_cmp(item.name, prefer))
+                fl_prefer(match, item.name, direction);
             fl_consider(&choices, item.name, name, direction);
+        }
         if (!(++n % 128)) msleep(10);
     }
     while (FIO_FindNextEx(it, file) == 0);
     FIO_FindClose(it);
     free(file);
-    memcpy(name, fl_selected(&choices), FL_NAME_SIZE);
+    const char *best = fl_selected(&choices);
+    memcpy(name, *best && *match ? match : best, FL_NAME_SIZE);
     return name[0] != 0;
 }
 
@@ -194,6 +232,7 @@ static void preview_task(void *unused)
     struct fl_table *table = NULL;
     char dir[FIO_MAX_PATH_LENGTH], name[FL_NAME_SIZE] = "";
     char loaded[FL_NAME_SIZE] = "";
+    char resume[FL_NAME_SIZE] = "";
     int ready = 0, last_style = -1, last_before = -1;
     unsigned wait_start = get_ms_clock();
 
@@ -220,22 +259,40 @@ static void preview_task(void *unused)
     {
         if (copy_state == REQUEST_COPY)
         {
-            if (ready && !original && !step && last_style == look &&
+            if (ready && !album && !switch_album && selected &&
+                !original && !step && last_style == look &&
                 last_before == 0 && !strcmp(loaded, name))
                 save_copy(dir, loaded, last_style, table);
             else copy_state = BROWSE;
             continue;
         }
+        const char *prefer = NULL;
+        if (switch_album)
+        {
+            /* A switch runs only in the reader task, between file opens.
+             * Never reuse a DCIM buffer as an exported photo or vice versa. */
+            if (!album) memcpy(resume, name, sizeof(resume));
+            album = !album;
+            prefer = album ? saved : resume;
+            loaded[0] = name[0] = 0;
+            ready = 0;
+            step = -1;
+            switch_album = 0;
+        }
+        const char *folder = album ? FL_OUTPUT_DIR : dir;
         int direction = step;
         if (direction)
         {
             step = 0;
             started = get_ms_clock();
             publish(NULL, "", "Reading photo...", 0, 0);
-            if (!choose(dir, name, direction))
+            if (!choose(folder, name, direction, prefer))
             {
-                publish(NULL, "", "No JPG or CR2 in current folder", 0, 0);
-                goto wait_exit;
+                ready = 0;
+                const char *msg = album ? "No saved JPGs" :
+                                  "No JPG or CR2 in current folder";
+                publish(NULL, "", msg, 0, 0);
+                continue;
             }
             if (cancelled()) continue;
             /* Wrapping a single pair should reuse the decoded CR2. */
@@ -244,7 +301,7 @@ static void preview_task(void *unused)
                 loaded[0] = 0;
                 ready = 0;
                 publish(NULL, name, "Reading photo...", 0, 0);
-                if (!load(dir, name, frame))
+                if (!load(folder, name, frame))
                 {
                     if (!cancelled())
                         publish(NULL, name, "Cannot read preview", 0, 0);
@@ -256,11 +313,12 @@ static void preview_task(void *unused)
             last_style = -1;
             if (cancelled()) continue;
         }
-        int style = look, before = original;
+        int style = look, before = album || original;
         if (ready && (last_style != style || last_before != before))
         {
             /* Withdraw before reusing memory, also on cancellation. */
-            publish(NULL, name, "Applying film...", 0, 0);
+            publish(NULL, name, before ? "Reading photo..." :
+                    "Applying film...", 0, 0);
             if (!fl_preview(frame, out, table, style, before ? 0 : 100,
                             cancelled))
             {
@@ -269,7 +327,7 @@ static void preview_task(void *unused)
                     publish(NULL, name, "Cannot read preview", 0, 0);
                 continue;
             }
-            if (!cancelled() && style == look && before == original)
+            if (!cancelled() && style == look && before == (album || original))
             {
                 publish(out, name, NULL, style, before);
                 last_style = style;
@@ -296,7 +354,8 @@ static MENU_SELECT_FUNC(start_preview)
 {
     if (running || unavailable() || !gui_menu_shown() ||
         !is_menu_entry_selected("Shoot", TITLE)) return;
-    closing = backend = original = 0;
+    closing = backend = selected = album = switch_album = 0;
+    original = 1;
     copy_state = BROWSE;
     can_save = abort_copy = 0;
     step = -1;
@@ -328,6 +387,52 @@ static unsigned int keys(unsigned int key)
         active = 0;
         return 1;
     }
+    /* Browsing moves only the cursor. The worker sees a new recipe only
+     * after SET, and MENU leaves both the recipe and INFO view intact. */
+    if (copy_state == PICK_FILM)
+    {
+        switch (key)
+        {
+            case MODULE_KEY_PRESS_UP:
+            case MODULE_KEY_WHEEL_UP:
+            case MODULE_KEY_PRESS_LEFT:
+            case MODULE_KEY_WHEEL_LEFT:
+                cursor = cursor ? cursor - 1 : FL_COUNT - 1;
+                break;
+            case MODULE_KEY_PRESS_DOWN:
+            case MODULE_KEY_WHEEL_DOWN:
+            case MODULE_KEY_PRESS_RIGHT:
+            case MODULE_KEY_WHEEL_RIGHT:
+                cursor = (cursor + 1) % FL_COUNT;
+                break;
+            case MODULE_KEY_PRESS_SET:
+                look = cursor;
+                selected = 1;
+                original = 0;
+                copy_state = BROWSE;
+                break;
+            case MODULE_KEY_MENU:
+            case MODULE_KEY_PLAY:
+            case MODULE_KEY_TRASH:
+                copy_state = BROWSE;
+                break;
+            case MODULE_KEY_INFO:
+            case MODULE_KEY_Q:
+            case MODULE_KEY_JOY_CENTER:
+            case MODULE_KEY_UNPRESS_SET:
+            case MODULE_KEY_UNPRESS_UDLR:
+                return 0;
+            case MODULE_KEY_PRESS_HALFSHUTTER:
+            case MODULE_KEY_PRESS_FULLSHUTTER:
+            case MODULE_KEY_LV:
+                active = 0;
+                return 1;
+            default:
+                return 1;
+        }
+        menu_redraw();
+        return 0;
+    }
     if (copy_state != BROWSE)
     {
         switch (key)
@@ -343,6 +448,7 @@ static unsigned int keys(unsigned int key)
                 if (copy_state == CONFIRM_COPY)
                 {
                     percent = 0;
+                    copy_start = get_ms_clock();
                     abort_copy = can_save = 0;
                     copy_state = REQUEST_COPY;
                 }
@@ -353,10 +459,16 @@ static unsigned int keys(unsigned int key)
             case MODULE_KEY_LV:
                 active = 0;
                 return 1;
+            case MODULE_KEY_JOY_CENTER:
+                if (copy_state == COPY_RESULT && !copy_error)
+                {
+                    switch_album = 1;
+                    copy_state = BROWSE;
+                }
+                break;
             case MODULE_KEY_UNPRESS_SET:
             case MODULE_KEY_Q:
             case MODULE_KEY_INFO:
-            case MODULE_KEY_JOY_CENTER:
             case MODULE_KEY_WHEEL_LEFT:
             case MODULE_KEY_WHEEL_RIGHT:
             case MODULE_KEY_WHEEL_UP:
@@ -385,16 +497,19 @@ static unsigned int keys(unsigned int key)
             break;
         case MODULE_KEY_WHEEL_RIGHT:
         case MODULE_KEY_PRESS_RIGHT:
-            look = (look + 1) % FL_COUNT;
-            original = 0;
-            break;
         case MODULE_KEY_WHEEL_LEFT:
         case MODULE_KEY_PRESS_LEFT:
-            look = (look + FL_COUNT - 1) % FL_COUNT;
-            original = 0;
+            if (!album && !switch_album && !step && published)
+            {
+                cursor = look;
+                copy_state = PICK_FILM;
+            }
             break;
         case MODULE_KEY_INFO:
-            original = !original;
+            if (!album && selected && !switch_album) original = !original;
+            break;
+        case MODULE_KEY_JOY_CENTER:
+            switch_album = 1;
             break;
         case MODULE_KEY_MENU:
         case MODULE_KEY_PRESS_SET:
@@ -404,12 +519,12 @@ static unsigned int keys(unsigned int key)
             active = 0;
             break;
         case MODULE_KEY_Q:
-            if (can_save && !original && !step && shown_look == look)
+            if (can_save && !album && !switch_album && !original &&
+                selected && !step && shown_look == look)
                 copy_state = CONFIRM_COPY;
             break;
         case MODULE_KEY_UNPRESS_SET:
         case MODULE_KEY_UNPRESS_UDLR:
-        case MODULE_KEY_JOY_CENTER:
             return 0;
         case MODULE_KEY_PRESS_HALFSHUTTER:
         case MODULE_KEY_PRESS_FULLSHUTTER:
@@ -444,6 +559,28 @@ static int paint(struct fl_screen *pic)
     }
     bmp_fill(COLOR_EMPTY, x, y, pic->width, pic->height);
     return 1;
+}
+
+static void draw_picker(void)
+{
+    int pick = cursor;
+    int gold = FONT(FONT_MED, COLOR_YELLOW, COLOR_BLACK);
+    bmp_printf(gold, 20, 8, "%s   %02d / %02d", menu_translate("Film list"),
+               pick + 1, FL_COUNT);
+    for (int i = 0; i < FL_COUNT; i++)
+    {
+        int y = 48 + i * 39;
+        int bg = pick == i ? COLOR_YELLOW : COLOR_BLACK;
+        int fg = pick == i ? COLOR_BLACK : COLOR_WHITE;
+        int font = FONT(FONT_MED, fg, bg);
+        if (i == pick) bmp_fill(bg, 14, y - 5, 692, 35);
+        bmp_printf(font, 24, y, "%02d", i + 1);
+        bmp_printf(font, 78, y, "%s", menu_translate(looks[i]));
+        bmp_printf(font, 354, y, "%s", menu_translate(notes[i]));
+        if (selected && look == i) bmp_printf(font, 670, y, "*");
+    }
+    bmp_printf(FONT_MED, 14, 450, "%s",
+               menu_translate("Up/down: browse  SET: apply  MENU: back"));
 }
 
 static MENU_UPDATE_FUNC(show_preview)
@@ -483,32 +620,44 @@ static MENU_UPDATE_FUNC(show_preview)
         return;
     }
     int state = copy_state;
+    if (state == PICK_FILM)
+    {
+        give_semaphore(lock);
+        draw_picker();
+        return;
+    }
     const char *status = message;
     if (step && current[0] && !published) status = "Switching photo...";
     if (!status && (!published || !ok)) status = "Waiting for playback...";
     if (!status && state != WRITING_COPY && state != REQUEST_COPY &&
         !paint(published)) status = "Playback unavailable";
-    can_save = state == BROWSE && !status && !step && !original &&
-               !shown_original && shown_look == look;
+    can_save = state == BROWSE && selected && !album && !switch_album &&
+               !status && !step && !original && !shown_original &&
+               shown_look == look;
     if (status)
         bmp_printf(FONT_MED, 80, 220, "%s", menu_translate(status));
     /* The remaining ML tabs are painted after this callback, from x~370. */
     bmp_printf(FONT_MED, 12, 0, "%s", current);
-    if (published)
+    if (album)
+        bmp_printf(FONT_MED, 194, 0, "%s", menu_translate("Saved JPGs"));
+    else if (published)
     {
         const char *style = shown_original ? "Original" : looks[shown_look];
         bmp_printf(FONT_MED, 194, 0, "%s", menu_translate(style));
     }
-    const char *hint = "Up/down: photo  Left/right: film  INFO: A/B  SET: exit";
+    const char *hint = "L/R: films  Center: copies  SET: exit";
+    if (album) hint = "Up/down: copies  Center: sources  SET: exit";
+    else if (selected) hint = "L/R: films  INFO: A/B  Center: copies";
     if (can_save)
-        hint = "Up/down: photo  L/R: film  INFO: A/B  Q: save  SET: exit";
+        hint = "L/R: films  INFO: A/B  Q: save  Center: copies";
     if (state == CONFIRM_COPY)
         hint = "Save new JPG?  SET: save  MENU: back";
     if (state == WRITING_COPY || state == REQUEST_COPY)
     {
         const char *text = abort_copy ? "Cancelling..." : "Saving JPG...";
-        bmp_printf(FONT_MED, 110, 206, "%s  %d%%",
-                   menu_translate(text), (int)percent);
+        unsigned sec = ((unsigned)get_ms_clock() - copy_start) / 1000;
+        bmp_printf(FONT_MED, 110, 206, "%s  %d%%   %02d:%02d",
+                   menu_translate(text), (int)percent, sec / 60, sec % 60);
         bmp_fill(COLOR_WHITE, 110, 250, 500, 4);
         if (percent) bmp_fill(COLOR_GREEN1, 110, 248, percent * 5, 8);
         hint = "MENU: cancel. Keep card and battery in place.";
@@ -519,9 +668,11 @@ static MENU_UPDATE_FUNC(show_preview)
         if (copy_error)
             bmp_printf(FONT_MED, 45, 220, "%s", menu_translate(copy_error));
         else
-            bmp_printf(FONT_MED, 45, 220, "%s  FILMLAB/%s",
-                       menu_translate("Saved"), saved);
-        hint = "SET: back to preview";
+            bmp_printf(FONT_MED, 45, 220, "%s  FILMLAB/%s   %02d:%02d",
+                       menu_translate("Saved"), saved,
+                       copy_seconds / 60, copy_seconds % 60);
+        hint = copy_error ? "SET: back to preview" :
+               "SET: preview  Center: view saved JPG";
     }
     give_semaphore(lock);
     bmp_printf(FONT_MED, 12, 457, "%s", menu_translate(hint));
@@ -533,7 +684,7 @@ static struct menu_entry film_menu[] =
         .name = TITLE,
         .select = start_preview,
         .update = show_preview,
-        .help = "Choose a film. Press Q then SET to save a new JPG.",
+        .help = "Left/right: films. Center: copies. Q then SET: save.",
     }
 };
 

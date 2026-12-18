@@ -13,14 +13,14 @@ sealed class Studio : Form
     static readonly Color Gold = Color.FromArgb(248, 191, 108);
     readonly PictureBox view = new PictureBox();
     readonly Panel controls = new Panel();
-    readonly Button[] looks = new Button[4];
+    readonly ListBox looks = new ListBox();
     readonly TrackBar strength, ev, grain;
     readonly Label caption, status, blank;
     readonly Label[] values = new Label[3];
     readonly Button open, save, compare;
     string path;
     Bitmap full, small, preview;
-    int look;
+    int look = -1;
     bool busy;
 
     [STAThread]
@@ -65,7 +65,7 @@ sealed class Studio : Form
 
     TrackBar Slider(string label, int index, int min, int max, int init)
     {
-        int y = 270 + index * 66;
+        int y = 300 + index * 62;
         TextAt(controls, label, 20, y, 135, 23, 14, Hint);
         values[index] = TextAt(controls, "", 161, y, 90, 23, 14, Color.White);
         values[index].TextAlign = ContentAlignment.MiddleRight;
@@ -120,25 +120,31 @@ sealed class Studio : Form
         blank.Cursor = Cursors.Hand;
         blank.Click += delegate { Choose(); };
         TextAt(controls, "胶片模拟", 20, 6, 120, 31, 16, Color.WhiteSmoke, true);
-        TextAt(controls, "快捷键   1 – 4", 161, 6, 100, 31, 12, Hint);
-        for (int i = 0; i < looks.Length; i++)
-        {
-            int index = i;
-            looks[i] = ActionAt(controls, "  " + Photo.Names[i] + "   " + Photo.Styles[i],
-                20, 44 + 54 * i, 232, 46, delegate { SelectLook(index); });
-            looks[i].TextAlign = ContentAlignment.MiddleLeft;
-        }
+        TextAt(controls, "1 – 9 / 0  选中", 150, 6, 110, 31, 12, Hint);
+        looks.SetBounds(20, 40, 232, 211);
+        looks.IntegralHeight = false;
+        looks.BorderStyle = BorderStyle.None;
+        looks.BackColor = Tile;
+        looks.ForeColor = Color.WhiteSmoke;
+        looks.AccessibleName = "可用胶片";
+        for (int i = 0; i < Photo.Names.Length; i++)
+            looks.Items.Add((i + 1).ToString("00") + "  " + Photo.Names[i] + "   " + Photo.Styles[i]);
+        controls.Controls.Add(looks);
+        ActionAt(controls, "应用  Enter", 20, 256, 114, 33, delegate {
+            if (looks.SelectedIndex >= 0) SelectLook(looks.SelectedIndex);
+        });
+        ActionAt(controls, "取消  Esc", 140, 256, 112, 33, delegate { looks.SelectedIndex = look; });
         strength = Slider("滤镜强度", 0, 0, 100, 100);
         ev = Slider("曝光补偿", 1, -6, 6, 0);
         grain = Slider("颗粒", 2, 0, 100, 0);
-        ActionAt(controls, "重置参数", 20, 473, 104, 36, delegate {
+        ActionAt(controls, "重置参数", 20, 488, 104, 36, delegate {
             strength.Value = 100;
             ev.Value = 0;
             grain.Value = 0;
         });
-        compare = ActionAt(controls, "导出对比图", 132, 473, 120, 36,
+        compare = ActionAt(controls, "导出对比图", 132, 488, 120, 36,
                            delegate { Export(true); });
-        save = ActionAt(controls, "另存全尺寸 JPG", 20, 521, 232, 44,
+        save = ActionAt(controls, "另存全尺寸 JPG", 20, 532, 232, 42,
                         delegate { Export(false); });
         save.BackColor = Gold;
         save.ForeColor = Ink;
@@ -162,7 +168,8 @@ sealed class Studio : Form
         FormClosing += delegate(object s, FormClosingEventArgs e) {
             if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
         };
-        SelectLook(0);
+        looks.SelectedIndex = 0;
+        UpdatePreview();
         save.Enabled = compare.Enabled = false;
     }
 
@@ -172,28 +179,29 @@ sealed class Studio : Form
         if (e.Control && e.KeyCode == Keys.O) Choose();
         else if (e.Control && e.KeyCode == Keys.S) Export(false);
         else if (e.KeyCode == Keys.Space) Original(true);
-        else if (e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D4) SelectLook(e.KeyCode - Keys.D1);
+        else if (e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D9)
+            looks.SelectedIndex = e.KeyCode - Keys.D1;
+        else if (e.KeyCode == Keys.D0) looks.SelectedIndex = 9;
+        else if (e.KeyCode == Keys.Enter && looks.SelectedIndex >= 0)
+            SelectLook(looks.SelectedIndex);
+        else if (e.KeyCode == Keys.Escape) looks.SelectedIndex = look;
         else return;
         e.Handled = true;
+        if (e.KeyCode != Keys.Space) e.SuppressKeyPress = true;
     }
 
     void Original(bool show)
     {
         if (small == null || busy || Disposing || IsDisposed) return;
-        view.Image = show ? small : preview;
+        view.Image = show || look < 0 ? small : preview;
     }
 
     void SelectLook(int index)
     {
         look = index;
-        for (int i = 0; i < looks.Length; ++i)
-        {
-            looks[i].BackColor = i == look ? Color.FromArgb(78, 63, 44) : Tile;
-            looks[i].ForeColor = i == look ? Gold : Color.WhiteSmoke;
-            looks[i].FlatAppearance.BorderColor = Gold;
-            looks[i].FlatAppearance.BorderSize = i == look ? 1 : 0;
-        }
+        looks.SelectedIndex = look;
         UpdatePreview();
+        save.Enabled = !busy && full != null;
     }
 
     void UpdatePreview()
@@ -202,6 +210,12 @@ sealed class Studio : Form
         values[1].Text = Photo.Ev(ev.Value);
         values[2].Text = grain.Value.ToString();
         if (small == null) return;
+        if (look < 0)
+        {
+            view.Image = small;
+            status.Text = "原图    /    在右侧选中胶片，按 Enter 应用，按 Esc 取消";
+            return;
+        }
         var next = Photo.Apply(small, look, strength.Value, ev.Value, grain.Value);
         view.Image = next;
         if (preview != null) preview.Dispose();
@@ -221,7 +235,8 @@ sealed class Studio : Form
         if (state) busy = true;
         open.Enabled = !state;
         controls.Enabled = !state;
-        save.Enabled = compare.Enabled = !state && full != null;
+        compare.Enabled = !state && full != null;
+        save.Enabled = compare.Enabled && look >= 0;
         UseWaitCursor = state;
         busy = state;
     }
@@ -263,7 +278,7 @@ sealed class Studio : Form
 
     async void Export(bool sheet)
     {
-        if (busy || full == null) return;
+        if (busy || full == null || (!sheet && look < 0)) return;
         using (var dialog = new SaveFileDialog { Filter = "JPEG|*.jpg", DefaultExt = "jpg",
             FileName = Path.GetFileNameWithoutExtension(path) + "_" +
                        Path.GetExtension(path).Substring(1) + "_" +

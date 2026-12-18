@@ -9,12 +9,17 @@ using System.Runtime.InteropServices;
 static class Photo
 {
     public static readonly string[] Names = {
-        "经典正片", "经典负片", "鲜艳反转片", "银盐黑白"
+        "经典正片", "经典负片", "鲜艳反转片", "银盐黑白", "浓郁反转片",
+        "金色负片", "日系清新", "自然日光", "柔和正片", "人像负片"
     };
     public static readonly string[] Styles = {
-        "Classic Chrome", "Classic Negative", "Velvia", "Acros"
+        "Classic Chrome", "Classic Negative", "Velvia", "Acros", "Velvia 50",
+        "Kodak Gold 200", "Japanese Air", "REALA ACE", "ASTIA", "Portra 400"
     };
-    public static readonly string[] Tags = { "chrome", "negative", "velvia", "acros" };
+    public static readonly string[] Tags = {
+        "chrome", "negative", "velvia", "acros", "velvia50",
+        "gold200", "japanese-air", "reala-ace", "astia", "portra400"
+    };
     public const PixelFormat Format = PixelFormat.Format24bppRgb;
 
     [DllImport("film.dll", CallingConvention = CallingConvention.Cdecl)]

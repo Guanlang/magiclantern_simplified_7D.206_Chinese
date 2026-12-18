@@ -8,7 +8,7 @@
 #include "save.h"
 #include "photos.h"
 
-#define OUTPUT_DIR "A:/FILMLAB"
+#define OUTPUT_DIR FL_OUTPUT_DIR
 #define MAX_BYTES (32u * 1024 * 1024)
 
 struct transfer
@@ -24,10 +24,9 @@ struct transfer
  * directories and any incomplete copies left after loss of power. */
 static int reserve_name(struct transfer *t)
 {
-    static const char *const prefix[] = { "CC", "CN", "VE", "AC" };
     const struct fl_job *job = t->job;
     char stem[7];
-    snprintf(stem, sizeof(stem), "%s%s", prefix[job->style], "0000");
+    snprintf(stem, sizeof(stem), "%s0000", fl_prefix[job->style]);
     for (int i = 0; i < 4; i++)
     {
         char c = job->name[4+i];

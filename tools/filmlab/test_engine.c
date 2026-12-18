@@ -93,6 +93,27 @@ static void test_cube(void)
     }
 }
 
+/* Full-strength camera pixels and the desktop BGR path must agree. */
+static void test_direct(void)
+{
+    uint8_t rgb[768], bgr[768];
+    for (int look = 0; look < FL_COUNT; look++)
+    {
+        assert(!fl_build(&table, look, 100, 0, 0));
+        for (int i = 0; i < 256; i++)
+        {
+            rgb[3*i] = bgr[3*i+2] = (uint8_t)i;
+            rgb[3*i+1] = bgr[3*i+1] = (uint8_t)(i * 29);
+            rgb[3*i+2] = bgr[3*i] = (uint8_t)(255-i);
+        }
+        fl_row(&table, rgb, rgb, 0, 0, 256, 0);
+        fl_row(&table, bgr, bgr, 0, 0, 256, 1);
+        for (int i = 0; i < 256; i++)
+            for (int c = 0; c < 3; c++)
+                assert(rgb[3*i+c] == bgr[3*i+2-c]);
+    }
+}
+
 int main(void)
 {
     assert(fl_build(NULL, 0, 100, 0, 0));
@@ -104,6 +125,7 @@ int main(void)
     test_exposure();
     test_rows();
     test_cube();
+    test_direct();
     printf("FilmLab tests passed. Table: %u bytes\n", (unsigned)sizeof(table));
     return 0;
 }

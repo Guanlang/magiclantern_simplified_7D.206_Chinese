@@ -4,6 +4,8 @@
 
 #include "preview.h"
 
+#define FL_OUTPUT_DIR "A:/FILMLAB"
+
 struct fl_job
 {
     const char *dir;

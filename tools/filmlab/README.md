@@ -1,13 +1,13 @@
 # FilmLab 胶片暗房 · Windows 实验版
 
-用 7D 的普通 JPG、JPEG 或 CR2 在本地比较四种原创风格。风格名表示视觉参考，未使用富士官方 LUT。本目录提供桌面程序，请勿把这些文件复制到 CF 卡的模块目录。机内版见[胶片暗房手册](../../manual.md#胶片暗房)。
+用 7D 的普通 JPG、JPEG 或 CR2 在本地比较十种原创风格。风格名表示视觉参考，未使用富士官方 LUT。本目录提供桌面程序，请勿把这些文件复制到 CF 卡的模块目录。机内版见[胶片暗房手册](../../manual.md#胶片暗房)。
 
 ## 快速使用
 
 1. 保持 `FilmLab.exe` 和 `film.dll` 在同一目录，双击程序。按 `Ctrl+O` 选片，也可以拖入一张照片。
-2. 按 `1` 至 `4` 切换配方。按住预览图或空格键可看未调色的解码结果，松开恢复效果。
+2. 在列表里单击，或按 `1` 至 `9` 和 `0` 选中配方。按 `Enter` 应用，按 `Esc` 取消选择。按住预览图或空格键可看原图，松开恢复。
 3. 初次比较建议用强度 100%、曝光 0 EV、颗粒 0。调整强度时，曝光补偿独立生效。强度也控制颗粒混合比例。黑白配方在强度低于 100% 时保留部分颜色。
-4. 点「导出对比图」生成含原图和四种预览的 JPG。按 `Ctrl+S` 以质量 95 保存当前风格的全尺寸 JPG。选新文件名，程序拒绝覆盖原片和已有输出。
+4. 点「导出对比图」生成含原图和十种预览的 JPG。按 `Ctrl+S` 以质量 95 保存已应用风格的全尺寸 JPG。选新文件名，程序拒绝覆盖原片和已有输出。
 
 | 快捷键 | 配方 | 建议观察 |
 |---|---|---|
@@ -15,6 +15,12 @@
 | 2 | 经典负片 / Classic Negative | 青色阴影、暖色高光，夜景可试 70% |
 | 3 | 鲜艳反转片 / Velvia | 提高反差和彩度，检查花瓣与霓虹细节 |
 | 4 | 银盐黑白 / Acros | 加强明暗分离，可试颗粒 15 |
+| 5 | Fujichrome Velvia 50 风格 | 深蓝、浓绿、高反差 |
+| 6 | Kodak Gold 200 风格 | 金色高光、暖色中间调 |
+| 7 | 日系清新 | 明亮柔和、阴影偏青 |
+| 8 | REALA ACE 风格 | 中性日光、自然色彩 |
+| 9 | ASTIA 风格 | 柔和肤色、明快蓝天 |
+| 0 | Portra 400 风格 | 暖调人像、柔和高光 |
 
 ## RAW 支持和限制
 
@@ -38,7 +44,7 @@
 .\tools\filmlab\build.cmd x86 "D:\FilmLab" "D:\MLVApp\libraw.dll"
 ```
 
-命令行的 `--compare` 只输出对比图，`--all` 还会另存四张全尺寸 JPG。最后三个可选参数为强度 0–100、曝光步数 −6 至 6（每步 1/3 EV）、颗粒 0–100。省略时使用 100、0、0。
+命令行的 `--compare` 只输出对比图，`--all` 还会另存十张全尺寸 JPG。最后三个可选参数为强度 0–100、曝光步数 −6 至 6（每步 1/3 EV）、颗粒 0–100。省略时使用 100、0、0。
 
 ```powershell
 $cli = ".\tools\filmlab\build\x86\FilmLab.Cli.exe"
@@ -52,7 +58,7 @@ $cli = ".\tools\filmlab\build\x86\FilmLab.Cli.exe"
 
 ```powershell
 $fl = 'source/modules/filmlab'
-gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl tools/filmlab/test_photos.c -o test_photos.exe
+gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl "$fl/engine/film.c" tools/filmlab/test_photos.c -o test_photos.exe
 .\test_photos.exe
 gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl "$fl/engine/film.c" "$fl/decode.c" "$fl/display.c" tools/filmlab/test_preview.c -o test_preview.exe
 .\test_preview.exe "D:\Photos\IMG_0001.JPG" "D:\Photos\IMG_0002.CR2"
@@ -60,7 +66,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl "$fl/engine/film.c" "$fl/decode.c"
 
 `test_photos.c` 覆盖 720 种目录排列，检查机内版按主文件名合并 RAW+JPG、优先选择 CR2、单独 JPG、双向切换和首尾循环。佳能回放删除需要在实机上另行验证。
 
-以下测试运行与机内相同的 JPEG 解码、滤镜和编码代码。传入一个全新的输出路径，末尾的 0 至 3 分别表示经典正片、经典负片、鲜艳反转片、银盐黑白。请保持断言开启。测试先模拟取消、写入失败和截断输入，再导出完整 JPG。另用独立看图软件核对成片尺寸与竖拍方向。
+以下测试运行与机内相同的 JPEG 解码、滤镜和编码代码。传入一个全新的输出路径，末尾的 0 至 9 按上表顺序从经典正片到 Portra 400。请保持断言开启。测试先模拟取消、写入失败和截断输入，再导出完整 JPG。另用独立看图软件核对成片尺寸、方向和拍摄参数。
 
 ```powershell
 gcc -std=c11 -O2 -Wall -Wextra -Werror -I $fl "$fl/engine/film.c" "$fl/decode.c" "$fl/jpeg.c" tools/filmlab/test_export.c -o test_export.exe

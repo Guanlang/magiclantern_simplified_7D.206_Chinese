@@ -223,19 +223,85 @@ static void word_out(struct encoder *e, unsigned v)
     byte_out(e, v);
 }
 
+static void store32(uint8_t *p, unsigned v)
+{
+    p[0] = v;
+    p[1] = v >> 8;
+    p[2] = v >> 16;
+    p[3] = v >> 24;
+}
+
+/* IFD0 has room for 5 entries, the Exif IFD for 7. Each directory is
+ * zero-initialized, including the next-IFD pointer. Data starts at 168. */
+struct fl_tiff
+{
+    uint8_t bytes[448];
+    unsigned end;
+};
+
+static void entry(struct fl_tiff *t, unsigned ifd, unsigned tag,
+                  unsigned type, unsigned value, const void *data)
+{
+    unsigned count = 1;
+    if (data)
+    {
+        if (type == 2) count = strlen(data) + 1;
+        unsigned len = type == 2 ? count : 8;
+        if ((type == 2 && len <= 1) || len > sizeof(t->bytes) - t->end)
+            return;
+        if (len <= 4)
+        {
+            uint8_t tmp[4] = {0};
+            memcpy(tmp, data, len);
+            value = tmp[0] | tmp[1] << 8 | tmp[2] << 16 |
+                    (unsigned)tmp[3] << 24;
+        }
+        else
+        {
+            value = t->end;
+            memcpy(t->bytes + value, data, len);
+            t->end += (len + 1) & ~1u;
+        }
+    }
+    uint8_t *base = t->bytes + ifd;
+    if (*base >= (ifd == 8 ? 5 : 7)) return;
+    uint8_t *p = base + 2 + (*base)++ * 12;
+    store32(p, tag | type << 16);
+    store32(p + 4, count);
+    store32(p + 8, value);
+}
+
+static void write_exif(struct encoder *e, const struct fl_mcu *m)
+{
+    const struct fl_metadata *a = &m->meta;
+    static const uint8_t zero[4] = {0};
+    struct fl_tiff t = { { 'I','I',42,0,8,0,0,0 }, 168 };
+    const unsigned sub = 76;
+    entry(&t, 8, 0x10f, 2, 0, a->make);
+    entry(&t, 8, 0x110, 2, 0, a->model);
+    entry(&t, 8, 0x112, 3, m->orientation, NULL);
+    entry(&t, 8, 0x132, 2, 0, a->date);
+    entry(&t, 8, 0x8769, 4, sub, NULL);
+    if (memcmp(a->exposure + 4, zero, 4))
+        entry(&t, sub, 0x829a, 5, 0, a->exposure);
+    if (memcmp(a->aperture + 4, zero, 4))
+        entry(&t, sub, 0x829d, 5, 0, a->aperture);
+    if (a->iso) entry(&t, sub, 0x8827, 3, a->iso, NULL);
+    entry(&t, sub, 0x9003, 2, 0, a->date);
+    if (memcmp(a->focal + 4, zero, 4))
+        entry(&t, sub, 0x920a, 5, 0, a->focal);
+    entry(&t, sub, 0xa434, 2, 0, a->lens);
+    word_out(e, 0xffe1);
+    word_out(e, 8 + t.end);
+    const char id[] = "Exif\0";
+    for (unsigned i = 0; i < sizeof(id); i++) byte_out(e, id[i]);
+    for (unsigned i = 0; i < t.end; i++) byte_out(e, t.bytes[i]);
+}
+
 static void headers(struct encoder *e, const struct fl_mcu *m)
 {
-    /* Fresh EXIF with orientation only. Source thumbnails, GPS and
-     * offsets into the original file must not be carried over. */
-    const uint8_t exif[] =
-    {
-        'E','x','i','f',0,0, 'I','I',42,0,8,0,0,0, 1,0,
-        0x12,1,3,0,1,0,0,0, m->orientation,0,0,0, 0,0,0,0
-    };
     word_out(e, 0xffd8);
-    word_out(e, 0xffe1);
-    word_out(e, sizeof(exif) + 2);
-    for (unsigned i = 0; i < sizeof(exif); i++) byte_out(e, exif[i]);
+    write_exif(e, m);
     word_out(e, 0xffdb);
     word_out(e, 132);
     for (int c = 0; c < 2; c++)

@@ -3,6 +3,11 @@
  */
 #include "film.h"
 
+const char fl_prefix[FL_COUNT][3] =
+{
+    "CC", "CN", "VE", "AC", "V5", "G2", "JP", "RA", "AS", "P4"
+};
+
 struct recipe
 {
     /* Equal-spaced points from black to white. */
@@ -29,7 +34,31 @@ static const struct recipe recipes[FL_COUNT] =
       { 0, 0, 2 }, { 2, 1, -2 } },
     /* Yellow-filter monochrome. */
     { { 3, 18, 49, 89, 134, 177, 211, 237, 253 },
-      { { 0 } }, { 0 }, { 0 } }
+      { { 0 } }, { 0 }, { 0 } },
+    /* Velvia 50: deeper toe and strong blue/green separation. */
+    { { 1, 16, 41, 82, 129, 176, 215, 240, 253 },
+      { { 119, -4, 1 }, { -5, 126, -5 }, { 2, -8, 131 } },
+      { 1, -3, 6 }, { 4, 1, -2 } },
+    /* Gold 200: golden mids, amber shoulder, slightly cooler blacks. */
+    { { 10, 32, 62, 101, 141, 177, 207, 232, 248 },
+      { { 108, 5, -3 }, { 4, 96, -1 }, { -5, 6, 92 } },
+      { 2, 1, 4 }, { 16, 7, -18 } },
+    /* Japanese Air: high key, cyan shadows and pastel colours. */
+    { { 18, 50, 86, 121, 157, 189, 216, 238, 253 },
+      { { 82, -1, 3 }, { 2, 81, 2 }, { 2, 6, 79 } },
+      { -10, 6, 12 }, { -2, 4, 5 } },
+    /* Reala: a near-neutral white point with a defined toe. */
+    { { 3, 25, 57, 94, 130, 166, 200, 229, 253 },
+      { { 98, 2, 0 }, { 1, 99, -1 }, { -1, 2, 101 } },
+      { -3, 1, 3 }, { 2, 1, 0 } },
+    /* Astia: soft warm colours, preserve blues in open shade. */
+    { { 6, 33, 68, 106, 142, 176, 206, 232, 251 },
+      { { 93, -2, 0 }, { 3, 96, -2 }, { 5, -3, 110 } },
+      { 3, 0, 4 }, { 6, 1, -1 } },
+    /* Portra 400: peach highlights, restrained blues, lifted toe. */
+    { { 15, 39, 69, 104, 140, 174, 202, 226, 245 },
+      { { 94, 4, -1 }, { 4, 86, 2 }, { 3, 6, 81 } },
+      { -5, 4, 2 }, { 13, 4, -9 } }
 };
 
 static uint8_t clip(int v)
@@ -85,7 +114,7 @@ static void make_node(uint8_t *out, int look, int r, int g, int b)
         int chroma = m[0] * (r - y) + m[1] * (g - y) + m[2] * (b - y);
         int bias = p->shadow[c] * dark + p->light[c] * light;
         int value = tone + chroma / 100 + bias / 255;
-        if (look == FL_VELVIA && value > 238)
+        if ((look == FL_VELVIA || look == FL_VELVIA_50) && value > 238)
         {
             value = 238 + (value - 238) * 17 / (value - 221);
         }
@@ -133,12 +162,9 @@ static void sort_pair(int *a, int *b, int *da, int *db)
 
 static int cell(int *v)
 {
-    int i = (*v * 16) / 255;
-    if (i == 16)
-    {
-        i = 15;
-    }
-    *v = *v * 16 - i * 255;
+    /* Exact for all 256 codes, with 255 in the last cell at weight 255. */
+    int i = *v >> 4;
+    *v = (*v & 15) * 16 + i;
     return i;
 }
 
@@ -151,28 +177,51 @@ static int noise(unsigned x, unsigned y, int amount, int luma)
     return n * amount * luma * (255 - luma) / (128 * 100 * 1024);
 }
 
+static inline void interpolate(const struct fl_table *t, int r, int g, int b,
+                               uint8_t *dst)
+{
+    int base = cell(&r) * 289 + cell(&g) * 17 + cell(&b);
+    int dr = 289, dg = 17, db = 1;
+    sort_pair(&r, &g, &dr, &dg);
+    sort_pair(&g, &b, &dg, &db);
+    sort_pair(&r, &g, &dr, &dg);
+    const uint8_t (*v)[3] = t->cube + base;
+    for (int c = 0; c < 3; c++)
+    {
+        unsigned mix = v[0][c] * (255 - r) + v[dr][c] * (r - g) +
+                       v[dr + dg][c] * (g - b) + v[307][c] * b;
+        /* Round to nearest /255 exactly, without a software divide. */
+        mix += 128;
+        dst[c] = (uint8_t)((mix + (mix >> 8)) >> 8);
+    }
+}
+
 void fl_row(const struct fl_table *t, const uint8_t *src, uint8_t *dst,
             unsigned x, unsigned y, unsigned count, int bgr)
 {
+    /* The camera always uses the complete preset with zero grain. */
+    if (!bgr && t->strength == 100 && !t->grain)
+    {
+        for (unsigned j = 0; j < count; j++, src += 3, dst += 3)
+        {
+            interpolate(t, t->exposure[src[0]], t->exposure[src[1]],
+                        t->exposure[src[2]], dst);
+        }
+        return;
+    }
     for (unsigned j = 0; j < count; j++, src += 3, dst += 3)
     {
         int r = t->exposure[src[2 * bgr]];
         int g = t->exposure[src[1]];
         int b = t->exposure[src[2 - 2 * bgr]];
         int rgb[3] = { r, g, b };
-        int base = cell(&r) * 289 + cell(&g) * 17 + cell(&b);
-        int dr = 289, dg = 17, db = 1;
-        sort_pair(&r, &g, &dr, &dg);
-        sort_pair(&g, &b, &dg, &db);
-        sort_pair(&r, &g, &dr, &dg);
-        const uint8_t (*v)[3] = t->cube + base;
+        uint8_t mapped[3];
+        interpolate(t, r, g, b, mapped);
         int luma = (rgb[0] + 2 * rgb[1] + rgb[2]) / 4;
         int n = t->grain ? noise(x + j, y, t->grain, luma) : 0;
         for (int c = 0; c < 3; c++)
         {
-            int mix = v[0][c] * (255 - r) + v[dr][c] * (r - g) +
-                      v[dr + dg][c] * (g - b) + v[307][c] * b;
-            int film = (mix + 127) / 255 + n;
+            int film = mapped[c] + n;
             int value = rgb[c] * (100 - t->strength) + film * t->strength;
             dst[bgr ? 2 - c : c] = clip((value + 50) / 100);
         }

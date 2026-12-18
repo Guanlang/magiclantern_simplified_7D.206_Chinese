@@ -50,6 +50,21 @@ static void permute(unsigned start)
 
 int main(void)
 {
+    for (int i = 0; i < FL_COUNT; i++)
+    {
+        char name[FL_NAME_SIZE];
+        assert(strlen(fl_prefix[i]) == 2);
+        snprintf(name, sizeof(name), "%s529101.JPG", fl_prefix[i]);
+        assert(fl_is_copy(name));
+        for (int j = 0; j < i; j++)
+            assert(strcasecmp(fl_prefix[i], fl_prefix[j]));
+    }
+    assert(fl_is_copy("v5529101.jpg"));
+    assert(!fl_is_copy("CC529100.JPG"));
+    assert(!fl_is_copy("CC529101.CR2"));
+    assert(!fl_is_copy("CC5291ab.JPG"));
+    assert(!fl_is_copy("IMG_5291.JPG"));
+    assert(!fl_is_copy("ZZ529101.JPG"));
     permute(0);
     assert(orders == 720);
     for (int dir = -1; dir <= 1; dir += 2)

@@ -39,7 +39,7 @@ static void test_file(const char *path)
     printf("%s: %ux%u orientation %u, %u reads\n", path, frame.width,
            frame.height, frame.orientation, calls);
     assert(!fl_preview(&frame, &screen, &table, 0, 100, stop));
-    unsigned hashes[5] = {0};
+    unsigned hashes[FL_COUNT + 1] = {0};
     for (int i = 0; i <= FL_COUNT; i++)
     {
         assert(fl_preview(&frame, &screen, &table, i ? i - 1 : 0,
@@ -54,7 +54,8 @@ static void test_file(const char *path)
         }
         for (int j = 0; j < i; j++) assert(hashes[j] != hashes[i]);
     }
-    printf("  LCD %ux%u, five distinct renders\n", screen.width, screen.height);
+    printf("  LCD %ux%u, %d distinct renders\n", screen.width,
+           screen.height, FL_COUNT + 1);
     rewind(file);
     input.size = 100;
     assert(!fl_decode(&input, work, &frame));

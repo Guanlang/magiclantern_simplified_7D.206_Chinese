@@ -28,11 +28,21 @@ struct fl_input
 unsigned fl_workspace_size(void);
 int fl_decode(struct fl_input *in, void *workspace, struct fl_frame *frame);
 
+/* Bounded subset of the 7D's little-endian TIFF fields. Rationals remain
+ * encoded as two little-endian uint32 values. No original offsets survive. */
+struct fl_metadata
+{
+    char make[24], model[48], date[20], lens[72];
+    uint8_t exposure[8], aperture[8], focal[8];
+    unsigned iso;
+};
+
 /* One JPEG minimum coded unit. Components are Y blocks, Cb, Cr.
  * Coefficients are dequantized, in JPEG zigzag order. */
 struct fl_mcu
 {
     unsigned width, height, orientation, across, down, x, y;
+    struct fl_metadata meta;
     int16_t blocks[6][64];
 };
 

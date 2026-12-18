@@ -3,6 +3,7 @@
 #define FILMLAB_PHOTOS_H
 
 #include <string.h>
+#include "engine/film.h"
 #ifdef MODULE
 #include <dryos.h>
 #else
@@ -30,6 +31,19 @@ static inline int fl_supported(const char *name)
     }
     return name[8] == '.' &&
            (!strcasecmp(name + 9, "JPG") || !strcasecmp(name + 9, "CR2"));
+}
+
+/* Album entries are two letters/digits, six digits, and .JPG. */
+static inline int fl_is_copy(const char *name)
+{
+    if (!fl_supported(name) || strcasecmp(name + 9, "JPG")) return 0;
+    for (int i = 2; i < 8; i++)
+        if (name[i] < '0' || name[i] > '9') return 0;
+    if (name[6] == '0' && name[7] == '0') return 0;
+    for (int i = 0; i < FL_COUNT; i++)
+        if (toupper((unsigned char)name[0]) == fl_prefix[i][0] &&
+            toupper((unsigned char)name[1]) == fl_prefix[i][1]) return 1;
+    return 0;
 }
 
 /* Compare the whole eight-character stem, including the camera prefix.

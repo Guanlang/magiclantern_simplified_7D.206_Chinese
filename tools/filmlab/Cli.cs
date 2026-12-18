@@ -39,7 +39,7 @@ static class Cli
                     Photo.Save(proof, sheet);
                 Console.WriteLine(sheet);
                 if (args[0] == "--all")
-                    for (int i = 0; i < 4; i++)
+                    for (int i = 0; i < Photo.Tags.Length; i++)
                     {
                         string file = stem + Photo.Tags[i] + ".jpg";
                         using (var image = Photo.Apply(full, i, strength, ev, grain))

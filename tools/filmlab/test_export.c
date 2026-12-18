@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Run with input.JPG or input.CR2, a new output.JPG, and look index 0..3.
+ * Run with input.JPG or input.CR2, a new output.JPG, and look index 0..9.
  */
 #include <assert.h>
 #include <stdio.h>

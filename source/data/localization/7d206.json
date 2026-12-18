@@ -12,12 +12,92 @@
       "translation": "正在退出胶片暗房..."
     },
     {
-      "source": "Choose a film. Press Q then SET to save a new JPG.",
-      "translation": "选好胶片后按 Q，再按 SET 另存新 JPG。"
+      "source": "Left/right: films. Center: copies. Q then SET: save.",
+      "translation": "左右打开滤镜列表，中键看成片，Q 后按 SET 保存。"
     },
     {
-      "source": "Up/down: photo  L/R: film  INFO: A/B  Q: save  SET: exit",
-      "translation": "上下选片 左右胶片 INFO对比 Q保存 SET退出"
+      "source": "L/R: films  INFO: A/B  Q: save  Center: copies",
+      "translation": "左右滤镜 INFO对比 Q保存 中键成片"
+    },
+    {
+      "source": "Film list",
+      "translation": "选择胶片风格"
+    },
+    {
+      "source": "No saved JPGs",
+      "translation": "没有成片，按中键返回原片"
+    },
+    {
+      "source": "Saved JPGs",
+      "translation": "成片"
+    },
+    {
+      "source": "Up/down: browse  SET: apply  MENU: back",
+      "translation": "上下选择  SET 应用  MENU 返回  * 已选"
+    },
+    {
+      "source": "L/R: films  Center: copies  SET: exit",
+      "translation": "上下选片 左右滤镜 中键成片 SET退出"
+    },
+    {
+      "source": "Up/down: copies  Center: sources  SET: exit",
+      "translation": "上下看成片 中键返回原片 SET退出"
+    },
+    {
+      "source": "L/R: films  INFO: A/B  Center: copies",
+      "translation": "左右滤镜 INFO对比 中键成片 SET退出"
+    },
+    {
+      "source": "SET: preview  Center: view saved JPG",
+      "translation": "SET 返回预览  中键查看成片"
+    },
+    {
+      "source": "Kodak Gold 200",
+      "translation": "Gold 200"
+    },
+    {
+      "source": "Japanese Air",
+      "translation": "日系清新"
+    },
+    {
+      "source": "Muted, cool shadows",
+      "translation": "低饱和 冷色阴影"
+    },
+    {
+      "source": "Cool shadows, warm light",
+      "translation": "青色暗部 暖色高光"
+    },
+    {
+      "source": "Vivid landscapes",
+      "translation": "鲜艳蓝绿 风景"
+    },
+    {
+      "source": "Deep monochrome",
+      "translation": "黑白光影 街拍"
+    },
+    {
+      "source": "Rich greens, deep blues",
+      "translation": "浓郁蓝绿 强反差"
+    },
+    {
+      "source": "Golden sunlight",
+      "translation": "金色阳光 暖色"
+    },
+    {
+      "source": "Light, airy pastels",
+      "translation": "明亮清淡 低反差"
+    },
+    {
+      "source": "Neutral daylight",
+      "translation": "自然色彩 日常"
+    },
+    {
+      "source": "Soft skin, vivid blues",
+      "translation": "柔和肤色 蓝天"
+    },
+    {
+      "source": "Warm, gentle portraits",
+      "translation": "暖调人像 柔和高光"
     },
     {
       "source": "Save new JPG?  SET: save  MENU: back",
@@ -120,12 +200,8 @@
       "translation": "无法读取预览，请切换照片"
     },
     {
-      "source": "Up/down: photo  Left/right: film  INFO: A/B  SET: exit",
-      "translation": "上下选片  左右胶片  INFO 原图  SET 退出"
-    },
-    {
-      "source": "Four film looks and full-size JPG export.",
-      "translation": "预览四种胶片效果，另存原尺寸 JPG。"
+      "source": "Ten film looks, JPG export and playback.",
+      "translation": "十种胶片风格，保存 JPG 和查看成片。"
     },
     {
       "source": "10 dB",

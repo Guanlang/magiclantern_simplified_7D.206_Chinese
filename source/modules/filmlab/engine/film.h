@@ -10,8 +10,17 @@ enum fl_look
     FL_NEGATIVE,
     FL_VELVIA,
     FL_ACROS,
+    FL_VELVIA_50,
+    FL_GOLD_200,
+    FL_JAPANESE,
+    FL_REALA,
+    FL_ASTIA,
+    FL_PORTRA_400,
     FL_COUNT
 };
+
+/* Stable two-character file codes shared by export and playback. */
+extern const char fl_prefix[FL_COUNT][3];
 
 /* Caller-owned state, shared by all strips of a single render. */
 struct fl_table
