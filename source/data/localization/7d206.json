@@ -288,6 +288,46 @@
       "translation": "魔灯灰度：以灰度预览显示正确的取景范围。"
     },
     {
+      "source": "MLV buffer full",
+      "translation": "上次缓冲区满"
+    },
+    {
+      "source": "MLV card busy",
+      "translation": "等待写卡完成"
+    },
+    {
+      "source": "MLV close files",
+      "translation": "正在关闭文件"
+    },
+    {
+      "source": "MLV flush card",
+      "translation": "正在写卡"
+    },
+    {
+      "source": "MLV frame DMA late",
+      "translation": "上次传输超时"
+    },
+    {
+      "source": "MLV queue error",
+      "translation": "上次队列错误"
+    },
+    {
+      "source": "MLV settings changed",
+      "translation": "上次取景变化"
+    },
+    {
+      "source": "MLV split failed",
+      "translation": "上次分段失败"
+    },
+    {
+      "source": "MLV stop capture",
+      "translation": "停止采集"
+    },
+    {
+      "source": "MLV write error",
+      "translation": "上次写卡失败"
+    },
+    {
       "source": "Manual ISO needed",
       "translation": "需手动 ISO"
     },

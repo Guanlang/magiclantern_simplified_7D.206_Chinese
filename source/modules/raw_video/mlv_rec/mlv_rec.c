@@ -190,7 +190,10 @@ static int32_t frame_offset_x = 0;
 static int32_t frame_offset_y = 0;
 static int32_t frame_offset_delta_x = 0;
 static int32_t frame_offset_delta_y = 0;
-static int32_t raw_recording_state = RAW_IDLE;
+static volatile int32_t raw_recording_state = RAW_IDLE;
+/* Updated by capture, writer and manager. Keep the reason until next take. */
+static const char * volatile last_stop_reason;
+static const char * volatile stop_phase;
 static int32_t raw_previewing = 0;
 static uint32_t mlv_metadata = MLV_METADATA_ALL;
 
@@ -244,7 +247,6 @@ static int32_t writer_task_id[MAX_WRITER_THREADS];
 /* mlv information */
 struct msg_queue *mlv_block_queue = NULL;
 struct msg_queue *mlv_mgr_queue = NULL;
-struct msg_queue *mlv_mgr_queue_close = NULL;
 struct msg_queue *mlv_job_alloc_queue = NULL;
 static uint64_t mlv_start_timestamp = 0;
 static mlv_file_hdr_t mlv_file_hdr;
@@ -859,13 +861,18 @@ static MENU_UPDATE_FUNC(raw_main_update)
     if (!RAW_IS_IDLE)
     {
         MENU_SET_VALUE(RAW_IS_RECORDING ? "Recording..." : RAW_IS_PREPARING ? "Starting..." : RAW_IS_FINISHING ? "Stopping..." : "err");
+        if (RAW_IS_FINISHING && stop_phase)
+            MENU_SET_RINFO("%s", menu_translate(stop_phase));
         MENU_SET_ICON(MNI_RECORD, 0);
     }
     else
     {
         MENU_SET_VALUE("ON, %dx%d", res_x, res_y);
         int32_t crop_factor = calc_crop_factor();
-        if (crop_factor) MENU_SET_RINFO("%s%d.%02dx", FMT_FIXEDPOINT2( crop_factor ));
+        if (last_stop_reason)
+            MENU_SET_RINFO("%s", menu_translate(last_stop_reason));
+        else if (crop_factor)
+            MENU_SET_RINFO("%s%d.%02dx", FMT_FIXEDPOINT2(crop_factor));
     }
 
     write_speed_update(entry, info);
@@ -1944,6 +1951,9 @@ void mlv_rec_get_slot_info(int32_t slot, uint32_t *size, void **address)
 
     mlv_vidf_hdr_t *vidf = slots[slot].ptr;
 
+    /* The external slot contains blocks such as AUDF, not a VIDF. */
+    slots[slot].frame_number = -1;
+
     /* set old header to a skipped header format */
     mlv_set_type((mlv_hdr_t *)vidf, "NULL");
     vidf->timestamp = 0;
@@ -2262,6 +2272,7 @@ static int32_t FAST process_frame()
     if(capture_slot < 0)
     {
         /* card too slow */
+        if (!allow_frame_skip) last_stop_reason = "MLV buffer full";
         frame_skips++;
         return 0;
     }
@@ -2335,8 +2346,10 @@ static unsigned int FAST raw_rec_vsync_cbr(unsigned int unused)
     if(mlv_rec_dma_active)
     {
         trace_write(raw_rec_trace_ctx, "raw_rec_vsync_cbr: skipping frame due to slow EDMAC");
-        frame_skips++;
         edmac_timeouts++;
+        if (RAW_IS_RECORDING && (!allow_frame_skip || edmac_timeouts > 10))
+            last_stop_reason = "MLV frame DMA late";
+        frame_skips++;
         
         /* safety measure: try to abort recording if too many frames were dropped at once */
         if(edmac_timeouts > 10)
@@ -2360,6 +2373,7 @@ static unsigned int FAST raw_rec_vsync_cbr(unsigned int unused)
     
     if(!raw_lv_settings_still_valid())
     {
+        last_stop_reason = "MLV settings changed";
         raw_recording_state = RAW_FINISHING;
         return 0;
     }
@@ -2729,6 +2743,48 @@ static void raw_prepare_chunk(FILE *f, mlv_file_hdr_t *hdr)
     FIO_WriteFile(f, &nul_hdr, nul_hdr.blockSize);
 }
 
+/* An audio slot can hold many AUDF blocks, especially the partial slot
+ * released at STOPPING. Count only successfully written data per file. */
+static void count_written_frames(mlv_file_hdr_t *file, const write_job_t *job)
+{
+    for (uint32_t i = 0; i < job->block_len; i++)
+    {
+        const struct frame_slot *slot = &slots[job->block_start + i];
+        if (slot->frame_number >= 0)
+        {
+            file->videoFrameCount++;
+            continue;
+        }
+
+        const uint8_t *p = slot->ptr;
+        uint32_t left = slot->size;
+        while (left >= sizeof(mlv_hdr_t))
+        {
+            const mlv_hdr_t *block = (const mlv_hdr_t *)p;
+            uint32_t size = block->blockSize;
+            if (size < sizeof(*block) || size > left) break;
+            if (!memcmp(block->blockType, "AUDF", 4))
+                file->audioFrameCount++;
+            p += size;
+            left -= size;
+        }
+    }
+}
+
+static void close_chunk(FILE *file, mlv_file_hdr_t *hdr)
+{
+    /* mlv_snd estimates totals from queued audio. For this recorder the
+     * writer knows how many blocks actually reached this particular file. */
+    uint32_t audio = hdr->audioFrameCount;
+    FIO_SeekSkipFile(file, 0, SEEK_SET);
+    mlv_rec_call_cbr(MLV_REC_EVENT_BLOCK, (mlv_hdr_t *)hdr);
+    hdr->audioFrameCount = audio;
+    if (audio) hdr->audioClass = 1;
+    if (FIO_WriteFile(file, hdr, hdr->blockSize) != (int32_t)hdr->blockSize)
+        last_stop_reason = "MLV write error";
+    FIO_CloseFile(file);
+}
+
 static void raw_writer_task(uint32_t writer)
 {
     trace_write(raw_rec_trace_ctx, "   --> WRITER#%d: starting", writer);
@@ -2743,8 +2799,6 @@ static void raw_writer_task(uint32_t writer)
 
     /* used to calculate the execution time of management code */
     int64_t last_time_after = 0;
-    /* number of frames in current chunk */
-    uint32_t frames_written = 0;
     /* in bytes, for current chunk */
     uint32_t written_chunk = 0;
 
@@ -2840,10 +2894,15 @@ static void raw_writer_task(uint32_t writer)
                     
                     if(free_space < job->block_size)
                     {
+                        /* Retain ownership of the current file on failure.
+                         * Once a CLOSE is queued only the manager may close it. */
+                        if (!next_file_handle)
+                        {
+                            last_stop_reason = "MLV split failed";
+                            error_message = "Next MLV file not ready";
+                            goto abort;
+                        }
                         trace_write(raw_rec_trace_ctx, "   --> WRITER#%d: reached 4GiB, queuing close of '%s'", writer, chunk_filename[writer]);
-
-                        /* rewrite header */
-                        file_header.videoFrameCount = frames_written;
 
                         /* queue a close command */
                         close_job_t *close_job = NULL;
@@ -2862,13 +2921,12 @@ static void raw_writer_task(uint32_t writer)
                         close_job->file_header = file_header;
                         strncpy(close_job->filename, chunk_filename[writer], MAX_PATH);
 
-                        msg_queue_post(mlv_mgr_queue, (uint32_t) close_job);
-
-                        /* this should never happen, as the main queue handler should take care of us */
-                        if(!next_file_handle)
+                        if (msg_queue_post(mlv_mgr_queue, (uint32_t)close_job))
                         {
-                            trace_write(raw_rec_trace_ctx, "   --> WRITER#%d: no chunk prepared", writer);
-                            error_message = "Internal error #3";
+                            msg_queue_post(mlv_job_alloc_queue,
+                                           (uint32_t)close_job);
+                            last_stop_reason = "MLV queue error";
+                            error_message = "MLV close queue full";
                             goto abort;
                         }
 
@@ -2880,7 +2938,6 @@ static void raw_writer_task(uint32_t writer)
                         strncpy(chunk_filename[writer], next_filename, MAX_PATH);
                         strncpy(next_filename, "", MAX_PATH);
 
-                        frames_written = 0;
                         FIO_SeekSkipFile(f, 0, SEEK_END);
                         written_chunk = FIO_SeekSkipFile(f, 0, SEEK_CUR);
 
@@ -2917,7 +2974,15 @@ static void raw_writer_task(uint32_t writer)
                             prepare_job->file_header = file_header;
                             prepare_job->filename[0] = '\000';
 
-                            msg_queue_post(mlv_mgr_queue, (uint32_t) prepare_job);
+                            if (msg_queue_post(mlv_mgr_queue,
+                                               (uint32_t)prepare_job))
+                            {
+                                msg_queue_post(mlv_job_alloc_queue,
+                                               (uint32_t)prepare_job);
+                                last_stop_reason = "MLV queue error";
+                                error_message = "MLV prepare queue full";
+                                goto abort;
+                            }
 
                             handle_requested = 1;
                         }
@@ -2966,8 +3031,10 @@ static void raw_writer_task(uint32_t writer)
                     }
                     
                     /* now try to write the remaining buffer content */
-                    written = FIO_WriteFile(f, &((char *)job->block_ptr)[written], job->block_size - written);
-                    if(written != (int32_t)(job->block_size - written)) /* 4GB limit or card full? */
+                    int32_t remaining = job->block_size - written;
+                    if (remaining <= 0 ||
+                        FIO_WriteFile(f, (char *)job->block_ptr + written,
+                                      remaining) != remaining)
                     {
                         trace_write(raw_rec_trace_ctx, "   --> WRITER#%d: Even writing after removing dummy file failed. No idea what to do now.", writer);
                         if(large_file_support)
@@ -2981,19 +3048,25 @@ static void raw_writer_task(uint32_t writer)
                     }
                     else
                     {
+                        count_written_frames(&file_header, job);
                         error_message = "Card seems to be full";
                     }
-                    
+                    last_stop_reason = "MLV write error";
                     goto abort;
                 }
 
                 /* all fine */
                 written_chunk += job->block_size;
-                frames_written += job->block_len;
+                count_written_frames(&file_header, job);
             }
 
             /* send job back and wake up manager */
-            msg_queue_post(mlv_mgr_queue, (uint32_t) job);
+            if (msg_queue_post(mlv_mgr_queue, (uint32_t)job))
+            {
+                last_stop_reason = "MLV queue error";
+                error_message = "MLV completion queue full";
+                goto abort;
+            }
             //trace_write(raw_rec_trace_ctx, "   --> WRITER#%d: returned job 0x%08X", writer, job);
         }
         else if(job->job_type == JOB_TYPE_NEXT_HANDLE)
@@ -3004,6 +3077,7 @@ static void raw_writer_task(uint32_t writer)
             strncpy(next_filename, prepare_job->filename, MAX_PATH);
 
             trace_write(raw_rec_trace_ctx, "   --> WRITER#%d: next chunk handle received, file '%s'", writer, next_filename );
+            msg_queue_post(mlv_job_alloc_queue, (uint32_t)prepare_job);
         }
         else
         {
@@ -3017,6 +3091,8 @@ static void raw_writer_task(uint32_t writer)
         if (0)
         {
 abort:
+            if (!last_stop_reason) last_stop_reason = "MLV queue error";
+            if (job) msg_queue_post(mlv_job_alloc_queue, (uint32_t)job);
             raw_recording_state = RAW_FINISHING;
             NotifyBox(5000, "Recording stopped:\n '%s'", error_message);
             /* this is error beep, not audio sync beep */
@@ -3025,15 +3101,8 @@ abort:
         }
     }
 
-    if (f)
-    {
-        file_header.videoFrameCount = frames_written;
-
-        FIO_SeekSkipFile(f, 0, SEEK_SET);
-        mlv_write_hdr(f, (mlv_hdr_t *)&file_header);
-        FIO_CloseFile(f);
-    }
-
+    if (f) close_chunk(f, &file_header);
+    if (next_file_handle) FIO_CloseFile(next_file_handle);
     util_atomic_dec(&mlv_rec_threads);
 }
 
@@ -3043,6 +3112,7 @@ static void enqueue_buffer(uint32_t writer, write_job_t *write_job)
     write_job_t *queue_job = NULL;
     if (msg_queue_receive(mlv_job_alloc_queue, &queue_job, 0) || !queue_job)
     {
+        last_stop_reason = "MLV queue error";
         raw_recording_state = RAW_FINISHING;
         return;
     }
@@ -3084,7 +3154,9 @@ static void enqueue_buffer(uint32_t writer, write_job_t *write_job)
         uint32_t msg_count = 0;
 
         /* check if there is a block that should get embedded */
-        msg_queue_count(mlv_block_queue, &msg_count);
+        /* Only video slots have VIDF padding for prepended metadata. */
+        if (slots[slot].frame_number >= 0)
+            msg_queue_count(mlv_block_queue, &msg_count);
         
         /* embed what is possible */
         for(uint32_t msg = 0; msg < msg_count; msg++)
@@ -3139,6 +3211,7 @@ static void enqueue_buffer(uint32_t writer, write_job_t *write_job)
              slot < write_job->block_start + write_job->block_len; slot++)
             slots[slot].status = SLOT_FULL;
         msg_queue_post(mlv_job_alloc_queue, (uint32_t) queue_job);
+        last_stop_reason = "MLV queue error";
         raw_recording_state = RAW_FINISHING;
     }
     //trace_write(raw_rec_trace_ctx, "<-- POST: group with %d entries at %d (%dKiB) for slow card", write_job->block_len, write_job->block_start, write_job->block_size/1024);
@@ -3321,6 +3394,28 @@ static int recorder_wait_timeout(int timeout)
     return MIN(timeout, MAX(1, budget));
 }
 
+/* Only after all writers have exited. In particular, an aborted writer
+ * can leave a queued write pointing into the previous take's memory. */
+static void recycle_job_queue(struct msg_queue *queue)
+{
+    write_job_t *job = NULL;
+    while (!msg_queue_receive(queue, &job, 10))
+    {
+        if (!job) continue;
+        if (job->job_type == JOB_TYPE_CLOSE)
+        {
+            close_job_t *close = (close_job_t *)job;
+            close_chunk(close->file_handle, &close->file_header);
+        }
+        else if (job->job_type == JOB_TYPE_NEXT_HANDLE)
+        {
+            handle_job_t *next = (handle_job_t *)job;
+            if (next->file_handle) FIO_CloseFile(next->file_handle);
+        }
+        msg_queue_post(mlv_job_alloc_queue, (uint32_t)job);
+    }
+}
+
 static int stop_writer_tasks(void)
 {
     /* There is no task on the unused second card in single-card mode. */
@@ -3338,13 +3433,22 @@ static int stop_writer_tasks(void)
             return 0;
         }
     }
-    for (int t = 0; mlv_rec_threads && t < 5000; t += 20) msleep(20);
+    /* The last synchronous file close may stall for more than 5 seconds.
+     * Keep the manager alive to finish cleanup when the writer returns. */
+    unsigned waits = 0;
+    while (mlv_rec_threads && !ml_shutdown_requested)
+    {
+        if (++waits == 250) stop_phase = "MLV card busy";
+        msleep(20);
+    }
     return !mlv_rec_threads;
 }
 
 static void raw_video_rec_task()
 {
     /* init stuff */
+    last_stop_reason = NULL;
+    stop_phase = NULL;
     raw_recording_state = RAW_PREPARING;
 
     mlv_rec_call_cbr(MLV_REC_EVENT_PREPARING, NULL);
@@ -3492,26 +3596,40 @@ static void raw_video_rec_task()
         }
 
         uint32_t used_slots = 0;
-        uint32_t writing_slots = 0;
         uint32_t queued_writes = 0;
+        int stopping = 0;
 
         /* this will enable the vsync CBR and the other task(s) */
         raw_recording_state = RAW_RECORDING;
 
-        while((raw_recording_state == RAW_RECORDING) || (used_slots > 0))
+        /* mlv_snd owns locked slots until STOPPING. Tell it to stop
+         * before waiting for an empty buffer, even if the last slot
+         * count was zero. Its callback can submit final audio blocks. */
+        while (!stopping || used_slots || mlv_rec_dma_active)
         {
+            if (!stopping && (!RAW_IS_RECORDING || !mlv_rec_threads ||
+                              ml_shutdown_requested))
+            {
+                raw_recording_state = RAW_FINISHING;
+                stopping = 1;
+                stop_phase = "MLV stop capture";
+                mlv_rec_call_cbr(MLV_REC_EVENT_STOPPING, NULL);
+                stop_phase = "MLV flush card";
+            }
+
             /* on shutdown or writers that aborted, abort even if there are unwritten slots */
             if(ml_shutdown_requested || !mlv_rec_threads)
             {
+                if (!stopping) continue;
+                while (mlv_rec_dma_active && !ml_shutdown_requested)
+                    msleep(20);
                 if (mlv_rec_threads || mlv_rec_dma_active)
                 {
                     raw_recording_state = RAW_FINISHING;
                     return; /* buffers/resources still have an asynchronous owner */
                 }
-                /* exclusive edmac access no longer needed */
-                edmac_memcpy_res_unlock();
-                set_recording_custom(CUSTOM_RECORDING_NOT_RECORDING);
-                goto cleanup;
+                /* No writer remains to receive a stop job. */
+                goto writers_stopped;
             }
 
             /* here we receive a previously sent job back. process it after refilling the queue */
@@ -3634,6 +3752,9 @@ static void raw_video_rec_task()
 
                     /* open the next file */
                     int32_t filenum = raw_get_next_filenum();
+                    handle->file_header.fileNum = filenum;
+                    handle->file_header.videoFrameCount = 0;
+                    handle->file_header.audioFrameCount = 0;
                     mlv_rec_get_chunk_filename(mlv_movie_filename, handle->filename, filenum, handle->writer);
                     trace_write(raw_rec_trace_ctx, "<-- WRITER#%d: prepare new file #%d: '%s'", handle->writer, filenum, handle->filename);
                     handle->file_handle = FIO_OpenFile(handle->filename, O_RDWR | O_SYNC);
@@ -3650,7 +3771,11 @@ static void raw_video_rec_task()
                             
                             /* try to free up some space and exit */
                             mlv_rec_release_dummies();
+                            last_stop_reason = "MLV split failed";
                             raw_recording_state = RAW_FINISHING;
+                            msg_queue_post(mlv_job_alloc_queue,
+                                           (uint32_t)handle);
+                            continue; /* no handle to prepare, seek or pass on */
                         }
                         raw_prepare_chunk(handle->file_handle, &handle->file_header);
                     }
@@ -3658,7 +3783,14 @@ static void raw_video_rec_task()
                     trace_write(raw_rec_trace_ctx, "  (CUR 0x%08X, END 0x%08X)", FIO_SeekSkipFile(handle->file_handle, 0, SEEK_CUR), FIO_SeekSkipFile(handle->file_handle, 0, SEEK_END));
             
                     /* requeue job again, the writer will care for it */
-                    msg_queue_post(mlv_writer_queues[handle->writer], (uint32_t) handle);
+                    if (msg_queue_post(mlv_writer_queues[handle->writer],
+                                       (uint32_t)handle))
+                    {
+                        FIO_CloseFile(handle->file_handle);
+                        msg_queue_post(mlv_job_alloc_queue, (uint32_t)handle);
+                        last_stop_reason = "MLV queue error";
+                        raw_recording_state = RAW_FINISHING;
+                    }
                 }
                 else if(returned_job->job_type == JOB_TYPE_CLOSE)
                 {
@@ -3666,9 +3798,7 @@ static void raw_video_rec_task()
 
                     trace_write(raw_rec_trace_ctx, "<-- WRITER#%d: close file '%s'", handle->writer, handle->filename);
 
-                    FIO_SeekSkipFile(handle->file_handle, 0, SEEK_SET);
-                    mlv_write_hdr(handle->file_handle, (mlv_hdr_t *)&(handle->file_header));
-                    FIO_CloseFile(handle->file_handle);
+                    close_chunk(handle->file_handle, &handle->file_header);
 
                     /* "free" that job buffer again */
                     msg_queue_post(mlv_job_alloc_queue, (uint32_t) handle);
@@ -3681,21 +3811,14 @@ static void raw_video_rec_task()
             queued_writes = writer_job_count[0] + writer_job_count[1];
 
             used_slots = 0;
-            writing_slots = 0;
             for(int32_t slot = 0; slot < slot_count; slot++)
             {
                 if(slots[slot].status != SLOT_FREE)
                 {
                     used_slots++;
                 }
-                if(slots[slot].status == SLOT_WRITING)
-                {
-                    writing_slots++;
-                }
             }
-            //trace_write(raw_rec_trace_ctx, "Slots used: %d, writing: %d", used_slots, writing_slots);
-
-            mlv_rec_queue_blocks();
+            if (RAW_IS_RECORDING) mlv_rec_queue_blocks();
             
             if((raw_recording_state != RAW_RECORDING) && (show_graph))
             {
@@ -3703,82 +3826,21 @@ static void raw_video_rec_task()
             }
         }
         
-        mlv_rec_call_cbr(MLV_REC_EVENT_STOPPING, NULL);
+        stop_phase = "MLV close files";
         
-        /* now close all queued files */
-        while(1)
-        {
-            write_job_t *returned_job = NULL;
-            if(msg_queue_receive(mlv_mgr_queue_close, &returned_job, 50))
-            {
-                break;
-            }
-
-            if(returned_job->job_type == JOB_TYPE_CLOSE)
-            {
-                close_job_t *handle = (close_job_t*)returned_job;
-
-                trace_write(raw_rec_trace_ctx, "<-- WRITER#%d: close file '%s'", handle->writer, handle->filename);
-
-                FIO_SeekSkipFile(handle->file_handle, 0, SEEK_SET);
-                mlv_write_hdr(handle->file_handle, (mlv_hdr_t *)&(handle->file_header));
-                FIO_CloseFile(handle->file_handle);
-
-                /* "free" that job buffer again */
-                msg_queue_post(mlv_job_alloc_queue, (uint32_t) handle);
-            }
-        }
-        
-        /* delete all empty files */
-        mlv_rec_precreate_cleanup(mlv_movie_filename, MAX_PRECREATE_FILES);
-        
-        /* wait until all jobs done */
-        int32_t has_data = 0;
-        do
-        {
-            /* on shutdown exit immediately */
-            if(ml_shutdown_requested || !mlv_rec_threads)
-            {
-                if (mlv_rec_threads || mlv_rec_dma_active)
-                {
-                    raw_recording_state = RAW_FINISHING;
-                    return;
-                }
-                /* exclusive edmac access no longer needed */
-                edmac_memcpy_res_unlock();
-                set_recording_custom(CUSTOM_RECORDING_NOT_RECORDING);
-                goto cleanup;
-            }
-
-            if (show_graph) 
-            {
-                show_buffer_status();
-            }
-
-            /* wait until all writers wrote their data */
-            has_data = 0;
-            for(int32_t slot = 0; slot < slot_count; slot++)
-            {
-                if(slots[slot].status == SLOT_WRITING)
-                {
-                    has_data = 1;
-                }
-            }
-
-            if(has_data)
-            {
-                trace_write(raw_rec_trace_ctx, "<-- still have data to write...");
-            }
-            msleep(200);
-        } while(has_data && mlv_rec_threads);
-
-        /* done, this will stop the vsync CBR and the copying task */
-        raw_recording_state = RAW_FINISHING;
-
+        /* The manager above has received every completed write. */
         if (!stop_writer_tasks())
         {
             return; /* fail closed: a live writer may still own the buffers */
         }
+
+writers_stopped:
+        recycle_job_queue(mlv_mgr_queue);
+        for (unsigned writer = 0; writer < mlv_writer_threads; writer++)
+            recycle_job_queue(mlv_writer_queues[writer]);
+
+        /* Writers may have held an unused pre-opened chunk until exit. */
+        mlv_rec_precreate_cleanup(mlv_movie_filename, MAX_PRECREATE_FILES);
 
         /* flush queues */
         msleep(250);
@@ -3788,11 +3850,7 @@ static void raw_video_rec_task()
         edmac_memcpy_res_unlock();
 
         /* make sure all queues are empty */
-        flush_queue(mlv_writer_queues[0]);
-        flush_queue(mlv_writer_queues[1]);
         flush_queue(mlv_block_queue);
-        flush_queue(mlv_mgr_queue);
-        flush_queue(mlv_mgr_queue_close);
 
         /* wait until the other tasks calm down */
         msleep(500);
@@ -4395,7 +4453,6 @@ static unsigned int raw_rec_init()
     mlv_writer_queues[0] = (struct msg_queue *) msg_queue_create("mlv_writer_queue", 10);
     mlv_writer_queues[1] = (struct msg_queue *) msg_queue_create("mlv_writer_queue", 10);
     mlv_mgr_queue = (struct msg_queue *) msg_queue_create("mlv_mgr_queue", 10);
-    mlv_mgr_queue_close = (struct msg_queue *) msg_queue_create("mlv_mgr_queue_close", 10);
     mlv_job_alloc_queue = (struct msg_queue *) msg_queue_create("mlv_job_alloc_queue", 100);
 
     for(int num = 0; num < 50; num++)

@@ -110,7 +110,7 @@ audio_data_t *mlv_snd_next_buffer = NULL;
 #define MLV_SND_STATE_SOUND_STOP_TASK        5  /* waiting for thread to stop, set by mlv_snd_asif_in_cbr() */
 #define MLV_SND_STATE_SOUND_STOPPED          6  /* all threads and stuff is stopped, finish cleanup, set by task */
 
-static uint32_t mlv_snd_state = MLV_SND_STATE_IDLE;
+static volatile uint32_t mlv_snd_state = MLV_SND_STATE_IDLE;
 
 /* this tells the audio backend that we are going to record sound */
 static ml_cbr_action mlv_snd_snd_rec_cbr (const char *event, void *data)
@@ -241,8 +241,15 @@ static void mlv_snd_flush_entries(struct msg_queue *queue, uint32_t clear)
 static void mlv_snd_stop()
 {
     trace_write(trace_ctx, "mlv_snd_stop: stopping worker and audio");
-    
-    mlv_snd_state = MLV_SND_STATE_SOUND_STOPPING;
+
+    /* Before STARTED there will be no DMA interrupt. After an underrun
+     * ASIF may already be stopping or stopped. Never rewind that state. */
+    uint32_t old_int = cli();
+    if (mlv_snd_state == MLV_SND_STATE_READY)
+        mlv_snd_state = MLV_SND_STATE_SOUND_STOP_TASK;
+    else if (mlv_snd_state == MLV_SND_STATE_SOUND_RUNNING)
+        mlv_snd_state = MLV_SND_STATE_SOUND_STOPPING;
+    sei(old_int);
     
     /* wait until audio and task stopped */
     uint32_t loops = 100;
@@ -419,9 +426,10 @@ static void mlv_snd_writer(int unused)
                 if(buffer->mlv_slot_end)
                 {
                     trace_write(trace_ctx, "   --> WRITER: entry is MLV slot %d (last buffer, so release)", buffer->mlv_slot_id);
-                    mlv_rec_release_slot(buffer->mlv_slot_id, 1);
                     mlv_snd_frames_queued = hdr->frameNumber + 1;
-                    mlv_snd_queue_slot();
+                    mlv_rec_release_slot(buffer->mlv_slot_id, 1);
+                    if (mlv_snd_state == MLV_SND_STATE_SOUND_RUNNING)
+                        mlv_snd_queue_slot();
                 }
                 free(buffer);
                 break;
@@ -565,7 +573,9 @@ static void mlv_snd_cbr_started(uint32_t event, void *ctx, mlv_hdr_t *hdr)
 
 static void mlv_snd_cbr_stopping(uint32_t event, void *ctx, mlv_hdr_t *hdr)
 {
-    if(mlv_snd_state != MLV_SND_STATE_SOUND_RUNNING)
+    /* Even a take without a first video frame or with starved audio
+     * can own locked slots. Flush them before the recorder drains. */
+    if (mlv_snd_state == MLV_SND_STATE_IDLE)
     {
         return;
     }
